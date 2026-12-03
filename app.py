@@ -751,6 +751,36 @@ def generate_route():
     )
 
 
+@app.route("/api/bank", methods=["GET", "POST"])
+def bank_route():
+    webhook = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
+    if not webhook:
+        return jsonify({"storage": "local", "items": []})
+
+    try:
+        if request.method == "GET":
+            resp = requests.get(webhook, timeout=12)
+            if resp.status_code == 200:
+                payload = resp.json()
+                return jsonify({"storage": "gsheet", "items": payload.get("items", [])})
+        else:
+            body = request.get_json(silent=True) or {}
+            resp = requests.post(webhook, json=body, timeout=15)
+            if resp.status_code == 200:
+                payload = resp.json()
+                return jsonify(
+                    {
+                        "storage": "gsheet",
+                        "added": payload.get("added", 0),
+                        "items": payload.get("items", []),
+                    }
+                )
+    except Exception as exc:
+        return jsonify({"storage": "gsheet", "error": f"Gagal terhubung ke Google Sheet: {exc}"}), 502
+
+    return jsonify({"storage": "gsheet", "error": "Respons Google Sheet tidak valid"}), 502
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5055))
     print("\n" + "=" * 55)

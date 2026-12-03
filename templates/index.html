@@ -525,11 +525,14 @@
                 <div class="bank-head" style="margin-bottom: 12px;">
                     <div>
                         <div class="section-heading" style="margin-bottom:4px;">📦 Bank Link Produk</div>
-                        <p class="helper" style="margin-top:0;">Timbun semua link Shopee/TikTok di sini agar tidak bolak-balik copy-paste.</p>
+                        <p class="helper" id="bankStorageNote" style="margin-top:0;">Memeriksa penyimpanan...</p>
                     </div>
-                    <div class="bank-counts">
-                        <span class="badge-pending" id="bankPendingCount">⏳ Belum: 0</span>
-                        <span class="badge-done" id="bankDoneCount">✅ Sudah: 0</span>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                        <button class="btn-mini" onclick="refreshBank()" title="Refresh dari database">🔄 Refresh</button>
+                        <div class="bank-counts">
+                            <span class="badge-pending" id="bankPendingCount">⏳ Belum: 0</span>
+                            <span class="badge-done" id="bankDoneCount">✅ Sudah: 0</span>
+                        </div>
                     </div>
                 </div>
 
@@ -856,33 +859,55 @@
             if (page === 'bank') renderBank();
         }
 
-        // ===== BANK LINK PRODUK (SIMPAN & LACAK STATUS) =====
+        // ===== BANK LINK PRODUK (GOOGLE SHEET / LOCAL FALLBACK) =====
         const BANK_KEY = 'vk_link_bank_v1';
         let bankFilter = 'all';
+        let bankStorage = 'local';
+        let bankCache = [];
 
         function escHtml(s) {
             return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         }
-        function loadBank() {
+        function loadLocalBank() {
             try { return JSON.parse(localStorage.getItem(BANK_KEY) || '[]'); }
             catch (e) { return []; }
         }
-        function saveBank(items) {
+        function saveLocalBank(items) {
             localStorage.setItem(BANK_KEY, JSON.stringify(items));
+        }
+        function getBankItems() {
+            return bankStorage === 'gsheet' ? bankCache : loadLocalBank();
+        }
+        async function refreshBank() {
+            try {
+                const res = await fetch(API_BASE + '/api/bank');
+                const data = await res.json();
+                bankStorage = data.storage || 'local';
+                if (bankStorage === 'gsheet' && Array.isArray(data.items)) {
+                    bankCache = data.items;
+                }
+            } catch (e) {
+                bankStorage = 'local';
+            }
+            const note = document.getElementById('bankStorageNote');
+            if (note) {
+                note.innerText = bankStorage === 'gsheet'
+                    ? '📊 Tersinkron ke Google Sheet (semua perangkat melihat data yang sama).'
+                    : '💾 Tersimpan di browser ini (atur GSHEET_WEBHOOK_URL untuk sinkron ke Google Sheet).';
+            }
             renderBank();
         }
         function normalizeUrl(u) {
             return (u || '').trim();
         }
-        function addUrlsToBank(rawUrls, titleOverride = '', descOverride = '') {
-            const bank = loadBank();
-            const existing = new Set(bank.map(x => x.url));
-            let added = 0;
+        async function addUrlsToBank(rawUrls, titleOverride = '', descOverride = '') {
+            const cleanItems = [];
+            const existing = new Set(getBankItems().map(x => x.url));
             for (const raw of rawUrls) {
                 const u = normalizeUrl(raw);
                 if (!u || !u.startsWith('http') || existing.has(u)) continue;
                 existing.add(u);
-                bank.unshift({
+                cleanItems.push({
                     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
                     url: u,
                     title: titleOverride || '',
@@ -890,52 +915,106 @@
                     done: false,
                     createdAt: new Date().toISOString()
                 });
-                added++;
             }
-            saveBank(bank);
-            return added;
+            if (cleanItems.length === 0) return 0;
+
+            if (bankStorage === 'gsheet') {
+                const res = await fetch(API_BASE + '/api/bank', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'add', items: cleanItems })
+                });
+                const data = await res.json();
+                if (Array.isArray(data.items)) bankCache = data.items;
+                renderBank();
+                return data.added ?? cleanItems.length;
+            } else {
+                const bank = loadLocalBank();
+                saveLocalBank([...cleanItems, ...bank]);
+                renderBank();
+                return cleanItems.length;
+            }
         }
-        function saveCurrentUrlToBank() {
+        async function saveCurrentUrlToBank() {
             const u = document.getElementById('productUrl').value.trim();
             if (!u || !u.startsWith('http')) {
                 alert('Masukkan link produk yang valid dulu (diawali http/https).');
                 return;
             }
             const t = document.getElementById('productName').value.trim();
-            const added = addUrlsToBank([u], t, lastScrapedDescription);
-            if (added === 0) alert('Link ini sudah ada di Bank Link Produk.');
+            const added = await addUrlsToBank([u], t, lastScrapedDescription);
+            alert(added > 0 ? 'Link disimpan ke Bank Link!' : 'Link ini sudah ada di Bank Link Produk.');
         }
-        function addBulkLinks() {
+        async function addBulkLinks() {
             const box = document.getElementById('bulkLinksInput');
             const lines = box.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
             if (lines.length === 0) {
                 alert('Tempel minimal 1 link produk dulu.');
                 return;
             }
-            const added = addUrlsToBank(lines);
+            const added = await addUrlsToBank(lines);
             box.value = '';
             alert(added > 0 ? `${added} link baru disimpan ke Bank Link!` : 'Semua link tersebut sudah ada di Bank Link.');
         }
-        function markBankLinkDone(url, title = '', desc = '') {
-            const bank = loadBank();
-            const idx = bank.findIndex(x => x.url === normalizeUrl(url));
+        async function markBankLinkDone(url, title = '', desc = '') {
+            const target = normalizeUrl(url);
+            if (!target) return;
+            if (bankStorage === 'gsheet') {
+                try {
+                    const res = await fetch(API_BASE + '/api/bank', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'mark_done', url: target, title, description: desc })
+                    });
+                    const data = await res.json();
+                    if (Array.isArray(data.items)) bankCache = data.items;
+                    renderBank();
+                } catch (e) {}
+                return;
+            }
+            const bank = loadLocalBank();
+            const idx = bank.findIndex(x => x.url === target);
             if (idx === -1) return;
             bank[idx].done = true;
             if (title && !bank[idx].title) bank[idx].title = title;
             if (desc && !bank[idx].description) bank[idx].description = desc;
             bank[idx].doneAt = new Date().toISOString();
-            saveBank(bank);
+            saveLocalBank(bank);
+            renderBank();
         }
-        function toggleBankItem(id) {
-            const bank = loadBank();
+        async function toggleBankItem(id) {
+            if (bankStorage === 'gsheet') {
+                const res = await fetch(API_BASE + '/api/bank', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'toggle', id })
+                });
+                const data = await res.json();
+                if (Array.isArray(data.items)) bankCache = data.items;
+                renderBank();
+                return;
+            }
+            const bank = loadLocalBank();
             const item = bank.find(x => x.id === id);
             if (!item) return;
             item.done = !item.done;
-            saveBank(bank);
+            saveLocalBank(bank);
+            renderBank();
         }
-        function deleteBankItem(id) {
-            const bank = loadBank().filter(x => x.id !== id);
-            saveBank(bank);
+        async function deleteBankItem(id) {
+            if (bankStorage === 'gsheet') {
+                const res = await fetch(API_BASE + '/api/bank', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'delete', id })
+                });
+                const data = await res.json();
+                if (Array.isArray(data.items)) bankCache = data.items;
+                renderBank();
+                return;
+            }
+            saveLocalBank(loadLocalBank().filter(x => x.id !== id));
+            renderBank();
         }
         function setBankFilter(f) {
             bankFilter = f;
@@ -945,7 +1024,7 @@
             renderBank();
         }
         async function useBankItem(id) {
-            const bank = loadBank();
+            const bank = getBankItems();
             const item = bank.find(x => x.id === id);
             if (!item) return;
             document.getElementById('productUrl').value = item.url;
@@ -963,7 +1042,7 @@
             await generateScript();
         }
         function generateNextPending() {
-            const next = loadBank().find(x => !x.done);
+            const next = getBankItems().find(x => !x.done);
             if (!next) {
                 alert('Semua link di Bank Link sudah jadi konten! Tambahkan link baru dulu.');
                 return;
@@ -971,7 +1050,7 @@
             useBankItem(next.id);
         }
         function renderBank() {
-            const bank = loadBank();
+            const bank = getBankItems();
             const pendingCount = bank.filter(x => !x.done).length;
             const doneCount = bank.filter(x => x.done).length;
             document.getElementById('bankPendingCount').innerText = '⏳ Belum: ' + pendingCount;
@@ -1005,7 +1084,7 @@
                 </div>
             `).join('');
         }
-        renderBank();
+        refreshBank();
     </script>
 </body>
 </html>
