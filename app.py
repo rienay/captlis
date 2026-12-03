@@ -168,6 +168,7 @@ def extract_product_from_url(url: str) -> dict:
 
 def build_prompt(payload: dict) -> str:
     product_name = payload.get("product_name", "").strip() or "Produk Viral"
+    product_desc = payload.get("product_description", "").strip()
     product_price = payload.get("price", "").strip()
     extra_notes = payload.get("special_request", "").strip() or payload.get("notes", "").strip()
     target_audience = payload.get("target_audience", "").strip()
@@ -175,6 +176,15 @@ def build_prompt(payload: dict) -> str:
     mood = payload.get("mood", "problem_solution")
     duration = payload.get("duration", "30s")
     thread_length = int(payload.get("thread_length", 3))
+
+    angle_seeds = [
+        "Sudut cerita: kejadian ngeselin/masalah sepele sebelum berangkat atau beraktivitas yang bikin mood rusak, lalu ketemu solusi tak terduga.",
+        "Sudut cerita: trauma pernah zonk beli barang serupa sebelumnya, sempat ragu, tapi pas dicoba langsung kaget sama kualitasnya.",
+        "Sudut cerita: momen dipuji teman/orang terdekat atau ditanyain 'beli di mana?' karena hasilnya kelihatan mahal/rapi banget.",
+        "Sudut cerita: awalnya cuma iseng checkout atau beli buat cadangan, eh malah jadi andalan yang paling sering dipakai tiap hari.",
+        "Sudut cerita: masalah kenyamanan harian (gerah, kaku, ribet, boros waktu) yang akhirnya beres gara-gara produk ini.",
+    ]
+    chosen_angle = random.choice(angle_seeds)
 
     mood_map = {
         "hook_ringkas": "Hook Ringkas (kalimat pembuka singkat, nampol, langsung bikin penasaran dalam 1 baris)",
@@ -195,6 +205,7 @@ def build_prompt(payload: dict) -> str:
         "idea": "Mode Idea Konten: Berikan sudut pandang segar, unik, dan kreatif untuk produk/topik top agar viral.",
     }
 
+    desc_info = f"Detail / Deskripsi Produk dari Link: {product_desc[:400]}" if product_desc else ""
     price_info = f"Harga/Promo: {product_price}" if product_price else ""
     notes_info = f"Permintaan Khusus: {extra_notes}" if extra_notes else ""
     audience_info = f"Target Audiens: {target_audience}" if target_audience else ""
@@ -203,21 +214,23 @@ def build_prompt(payload: dict) -> str:
 Tugasmu: Buat skrip konten viral siap posting dalam format JSON murni (tanpa markdown ```json) menggunakan **Bahasa Indonesia** yang natural, santai, dan engaging.
 
 Topik / Produk: {product_name}
+{desc_info}
 {price_info}
 {notes_info}
 {audience_info}
 Mode Konten: {mode_map.get(mode, mode_map['affiliate'])}
 Mood / Style: {mood_map.get(mood, mood_map['problem_solution'])}
+{chosen_angle}
 Durasi Video TikTok: {duration}
 Panjang Chain Threads: {thread_length} post (1 post utama + {max(0, thread_length - 1)} replies berurutan)
 
 ATURAN KETAT GAYA BAHASA & STORYTELLING (WAJIB DIPATUHI):
-1. Tulis persis seperti ORANG INDONESIA ASLI ngetik curhatan di HP (pakai "aku", "sumpah", "eh ternyata", "beneran deh", "nyaman pol", "mana harganya segitu doang").
+1. Tulis persis seperti ORANG INDONESIA ASLI ngetik curhatan di HP (pakai "aku", "sumpah", "eh ternyata", "beneran deh", "nyaman pol", "mana harganya segitu doang"). Buat variasi diksi yang segar dan JANGAN mengulang-ulang kalimat klise.
 2. DILARANG KERAS pakai tanda hubung panjang "—" (em-dash), kalimat kaku ala AI/iklan ("jauh lebih praktis", "beneran fungsional", "solusi terbaik", "link affiliate-ku", "sesuaikan kebutuhanmu").
-3. Harus nyambung SPESIFIK dengan jenis barangnya (kalau atasan/baju bahas soal atasan/outfit/bahan/gerah; kalau celana/rok bahas potongan pinggang/kaki/bahan/mix & match; kalau skincare bahas kulit; kalau makanan bahas rasa/lapar).
+3. Harus nyambung SPESIFIK dengan jenis barang & detail dari link produk di atas (kalau atasan/blouse bahas soal model lengan/bahan adem/nggak nerawang/mix & match; kalau celana/rok bahas potongan pinggang/kaki/bahan/mix & match; kalau skincare bahas kulit; kalau makanan bahas rasa/lapar).
 4. KHUSUS THREADS ("threads"):
-   - Post pertama (Post Utama): Curhatan spesifik pengalaman pribadi yang bikin orang PENASARAN & langsung buka komentar/reply. JANGAN sebut nama barang atau jualan di Post Utama!
-   - Reply tengah: Cerita jujur pas barangnya dateng dan dicoba sendiri (sebut nama barangnya di sini dengan santai).
+   - Post pertama (Post Utama): Buka dengan HOOK KUAT berisi permasalahan nyata yang bikin orang berhenti scroll & merasa "relate banget!" — JANGAN sebut nama produk atau jualan di Post Utama!
+   - Reply tengah: Cerita jujur pas barangnya dateng dan dicoba sendiri (sebut nama barang + keunggulan spesifik dari deskripsi produk dengan gaya santai).
    - Reply terakhir: Spill tempat belinya dengan gaya teman ("nih yang kemarin pada nanyain belinya di mana, aku dapet di sini ya:" tanpa bahasa jualan). JANGAN tulis atau mengarang URL/link apa pun (seperti https://shopee.co.id/...) di mana pun dalam teks, karena link produk asli akan disisipkan otomatis oleh sistem.
 5. "shopee": caption + hashtag WAJIB maksimal 145 karakter total.
 6. "tiktok": sesuaikan panjang skrip dengan durasi {duration}, gaya ngomong santai depan kamera. Sertakan hook, script lengkap dengan timestamp, cta, dan caption + tagar.
@@ -392,23 +405,27 @@ def generate_smart_fallback(payload: dict) -> dict:
         "caption": f"{hook}\n\n{cta}\n\n#racunshopee #tiktokaffiliate #spillproduk #fypindonesia",
     }
 
-    # Deteksi kategori produk agar cerita nyambung 100% dan terasa manusiawi
+    # Deteksi kategori produk dengan word-boundary agar "tas" tidak cocok ke "atasan"
+    def _has_word(text: str, words: list[str]) -> bool:
+        pattern = r"\b(?:" + "|".join(re.escape(w) for w in words) + r")\b"
+        return bool(re.search(pattern, text))
+
     n_low = name.lower()
-    if any(k in n_low for k in ["celana", "jeans", "kulot", "chino", "cargo", "legging", "palazzo", "jogger", "trousers", "pants", "shorts", "rok", "skirt"]):
+    if _has_word(n_low, ["celana", "jeans", "kulot", "chino", "cargo", "legging", "palazzo", "jogger", "trousers", "pants", "shorts", "rok", "skirt"]):
         cat = "bottoms"
-    elif any(k in n_low for k in ["dress", "gamis", "tunik", "abaya", "jumpsuit", "overall"]):
+    elif _has_word(n_low, ["dress", "gamis", "tunik", "abaya", "jumpsuit", "overall"]):
         cat = "dress"
-    elif any(k in n_low for k in ["hijab", "kerudung", "pashmina", "bergo", "khimar", "mukena"]):
+    elif _has_word(n_low, ["hijab", "kerudung", "pashmina", "bergo", "khimar", "mukena"]):
         cat = "hijab"
-    elif any(k in n_low for k in ["sepatu", "sandal", "heels", "sneakers", "loafers", "flatshoes", "boots"]):
+    elif _has_word(n_low, ["sepatu", "sandal", "heels", "sneakers", "loafers", "flatshoes", "boots"]):
         cat = "footwear"
-    elif any(k in n_low for k in ["tas", "ransel", "totebag", "slingbag", "dompet", "clutch"]):
+    elif _has_word(n_low, ["tas", "ransel", "totebag", "slingbag", "dompet", "clutch"]):
         cat = "bag"
-    elif any(k in n_low for k in ["top", "baju", "kaos", "kemeja", "blouse", "cardigan", "hoodie", "jaket", "sweater", "knit", "vest", "blazer", "outer", "outfit"]):
+    elif _has_word(n_low, ["atasan", "top", "baju", "kaos", "kemeja", "blouse", "cardigan", "hoodie", "jaket", "sweater", "knit", "vest", "blazer", "outer", "outfit"]):
         cat = "fashion"
-    elif any(k in n_low for k in ["serum", "cream", "toner", "sunscreen", "lip", "cushion", "bedak", "masker", "sabun", "lotion", "skincare", "parfum"]):
+    elif _has_word(n_low, ["serum", "cream", "toner", "sunscreen", "lip", "cushion", "bedak", "masker", "sabun", "lotion", "skincare", "parfum"]):
         cat = "beauty"
-    elif any(k in n_low for k in ["makan", "ayam", "snack", "keripik", "sambal", "kopi", "teh", "coklat", "kue", "frozen", "mie"]):
+    elif _has_word(n_low, ["makan", "ayam", "snack", "keripik", "sambal", "kopi", "teh", "coklat", "kue", "frozen", "mie"]):
         cat = "food"
     else:
         cat = "general"
@@ -625,11 +642,15 @@ def generate_route():
     product_name = data.get("product_name", "").strip()
     url = data.get("url", "").strip()
 
-    # Jika nama produk kosong tapi URL ada, scrape dulu
+    # Jika nama produk kosong tapi URL ada, scrape dulu (sekalian ambil deskripsi & harga)
     scraped = None
     if url and not product_name:
         scraped = extract_product_from_url(url)
         data["product_name"] = scraped["title"]
+        if scraped.get("description") and not data.get("product_description"):
+            data["product_description"] = scraped["description"]
+        if scraped.get("price") and not data.get("price"):
+            data["price"] = scraped["price"]
 
     if not data.get("product_name"):
         return jsonify({"error": "Masukkan link produk atau nama/ide konten terlebih dahulu."}), 400
@@ -654,25 +675,21 @@ def generate_route():
         if key:
             result = call_groq_api(prompt, key)
             if result:
-                used_engine = "Groq Llama 3.3 70B"
+                used_engine = "Groq AI"
     elif provider == "auto":
-        if api_key.startswith(("AIza", "AQ.")):
-            result = call_gemini_api(prompt, api_key)
+        # Urutan otomatis: Gemini -> Groq -> Free AI Cloud -> Smart Viral Formula
+        gemini_key = api_key if api_key.startswith(("AIza", "AQ.")) else env_gemini
+        groq_key = api_key if api_key.startswith("gsk_") else env_groq
+
+        if gemini_key:
+            result = call_gemini_api(prompt, gemini_key)
             if result:
                 used_engine = "Google Gemini Flash"
-        elif api_key.startswith("gsk_"):
-            result = call_groq_api(prompt, api_key)
+
+        if not result and groq_key:
+            result = call_groq_api(prompt, groq_key)
             if result:
-                used_engine = "Groq Llama 3.3 70B"
-        elif not api_key:
-            if env_gemini:
-                result = call_gemini_api(prompt, env_gemini)
-                if result:
-                    used_engine = "Google Gemini Flash"
-            if not result and env_groq:
-                result = call_groq_api(prompt, env_groq)
-                if result:
-                    used_engine = "Groq Llama 3.3 70B"
+                used_engine = "Groq AI"
 
         if not result:
             result = call_pollinations_free(prompt)
