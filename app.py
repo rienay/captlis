@@ -214,11 +214,11 @@ Panjang Chain Threads: {thread_length} post (1 post utama + {max(0, thread_lengt
 ATURAN KETAT GAYA BAHASA & STORYTELLING (WAJIB DIPATUHI):
 1. Tulis persis seperti ORANG INDONESIA ASLI ngetik curhatan di HP (pakai "aku", "sumpah", "eh ternyata", "beneran deh", "nyaman pol", "mana harganya segitu doang").
 2. DILARANG KERAS pakai tanda hubung panjang "—" (em-dash), kalimat kaku ala AI/iklan ("jauh lebih praktis", "beneran fungsional", "solusi terbaik", "link affiliate-ku", "sesuaikan kebutuhanmu").
-3. Harus nyambung SPESIFIK dengan jenis barangnya (kalau atasan/baju bahas soal outfit/bahan/gerah/mix & match; kalau skincare bahas kulit; kalau makanan bahas rasa/lapar).
+3. Harus nyambung SPESIFIK dengan jenis barangnya (kalau atasan/baju bahas soal atasan/outfit/bahan/gerah; kalau celana/rok bahas potongan pinggang/kaki/bahan/mix & match; kalau skincare bahas kulit; kalau makanan bahas rasa/lapar).
 4. KHUSUS THREADS ("threads"):
    - Post pertama (Post Utama): Curhatan spesifik pengalaman pribadi yang bikin orang PENASARAN & langsung buka komentar/reply. JANGAN sebut nama barang atau jualan di Post Utama!
    - Reply tengah: Cerita jujur pas barangnya dateng dan dicoba sendiri (sebut nama barangnya di sini dengan santai).
-   - Reply terakhir: Spill tempat belinya dengan gaya teman ("nih yang kemarin pada nanyain belinya di mana, aku dapet di sini ya:" tanpa bahasa jualan).
+   - Reply terakhir: Spill tempat belinya dengan gaya teman ("nih yang kemarin pada nanyain belinya di mana, aku dapet di sini ya:" tanpa bahasa jualan). JANGAN tulis atau mengarang URL/link apa pun (seperti https://shopee.co.id/...) di mana pun dalam teks, karena link produk asli akan disisipkan otomatis oleh sistem.
 5. "shopee": caption + hashtag WAJIB maksimal 145 karakter total.
 6. "tiktok": sesuaikan panjang skrip dengan durasi {duration}, gaya ngomong santai depan kamera. Sertakan hook, script lengkap dengan timestamp, cta, dan caption + tagar.
 7. "threads": buat array "posts" berisi TEPAT {thread_length} string (Post utama + replies berantai).
@@ -683,20 +683,45 @@ def generate_route():
         result = generate_smart_fallback(data)
         used_engine = "Smart Viral Formula Engine (Gratis Tanpa Limit)"
 
+    # Hapus URL karangan AI agar tidak ada link ganda / link palsu
+    def _strip_other_urls(text: str, allowed_url: str = "") -> str:
+        if not isinstance(text, str):
+            return text
+        cleaned = re.sub(
+            r"https?://\S+",
+            lambda m: m.group(0) if (allowed_url and m.group(0).rstrip(".,!?)") == allowed_url) else "",
+            text,
+        )
+        cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        return cleaned.strip()
+
+    has_valid_url = bool(url and url.startswith("http"))
+    target_url = url if has_valid_url else ""
+
+    if isinstance(result.get("tiktok"), dict):
+        for k in ("hook", "script", "cta", "caption"):
+            if k in result["tiktok"]:
+                result["tiktok"][k] = _strip_other_urls(result["tiktok"][k], target_url)
+    if isinstance(result.get("facebook"), dict) and "post" in result["facebook"]:
+        result["facebook"]["post"] = _strip_other_urls(result["facebook"]["post"], target_url)
+    if isinstance(result.get("shopee"), dict) and "caption" in result["shopee"]:
+        result["shopee"]["caption"] = _strip_other_urls(result["shopee"]["caption"], target_url)
+
     # Enforce batas Shopee <= 150 char
     if "shopee" in result and isinstance(result["shopee"], dict):
         cap = result["shopee"].get("caption", "")
         if len(cap) > 150:
             result["shopee"]["caption"] = cap[:147] + "..."
 
-    # Auto-sisip link affiliate di akhir Reply terakhir Threads jika link diisi (persis video ViralKaya)
-    if url and url.startswith("http") and data.get("mode", "affiliate") in ("affiliate", "business"):
-        threads_obj = result.get("threads")
-        if isinstance(threads_obj, dict):
-            posts = threads_obj.get("posts")
-            if isinstance(posts, list) and len(posts) > 0:
-                if url not in posts[-1]:
-                    posts[-1] = posts[-1].rstrip() + f"\n\n{url}"
+    # Auto-sisip link affiliate persis sesuai link input di akhir Reply terakhir Threads (hanya 1 link)
+    threads_obj = result.get("threads")
+    if isinstance(threads_obj, dict):
+        posts = threads_obj.get("posts")
+        if isinstance(posts, list) and len(posts) > 0:
+            threads_obj["posts"] = [_strip_other_urls(p, "") for p in posts]
+            if has_valid_url and data.get("mode", "affiliate") in ("affiliate", "business"):
+                threads_obj["posts"][-1] = threads_obj["posts"][-1].rstrip() + f"\n\n{url}"
 
     return jsonify(
         {
