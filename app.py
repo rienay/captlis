@@ -243,6 +243,13 @@ ATURAN KETAT GAYA BAHASA & STORYTELLING (WAJIB DIPATUHI):
 }}"""
 
 
+def _parse_json_text(text: str) -> dict:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE | re.DOTALL).strip()
+    return json.loads(cleaned)
+
+
 def call_gemini_api(prompt: str, api_key: str) -> dict | None:
     for model in ("gemini-flash-latest", "gemini-2.0-flash"):
         try:
@@ -254,37 +261,36 @@ def call_gemini_api(prompt: str, api_key: str) -> dict | None:
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
                 },
-                timeout=25,
+                timeout=12,
             )
             if resp.status_code == 200:
                 data = resp.json()
-                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                if text.startswith("```"):
-                    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
-                return json.loads(text)
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+                return _parse_json_text(text)
         except Exception:
             pass
     return None
 
 
 def call_groq_api(prompt: str, api_key: str) -> dict | None:
-    try:
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "model": "llama-3.3-70b-versatile",
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.85,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=25,
-        )
-        if resp.status_code == 200:
-            text = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(text)
-    except Exception:
-        pass
+    for model in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"):
+        try:
+            resp = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.85,
+                    "response_format": {"type": "json_object"},
+                },
+                timeout=20,
+            )
+            if resp.status_code == 200:
+                text = resp.json()["choices"][0]["message"]["content"]
+                return _parse_json_text(text)
+        except Exception:
+            pass
     return None
 
 
