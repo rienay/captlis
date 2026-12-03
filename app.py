@@ -368,7 +368,17 @@ def generate_smart_fallback(payload: dict) -> dict:
 
     # Deteksi kategori produk agar cerita nyambung 100% dan terasa manusiawi
     n_low = name.lower()
-    if any(k in n_low for k in ["top", "baju", "kaos", "kemeja", "blouse", "dress", "rok", "celana", "jeans", "cardigan", "hoodie", "jaket", "gamis", "hijab", "kerudung", "outfit", "knit"]):
+    if any(k in n_low for k in ["celana", "jeans", "kulot", "chino", "cargo", "legging", "palazzo", "jogger", "trousers", "pants", "shorts", "rok", "skirt"]):
+        cat = "bottoms"
+    elif any(k in n_low for k in ["dress", "gamis", "tunik", "abaya", "jumpsuit", "overall"]):
+        cat = "dress"
+    elif any(k in n_low for k in ["hijab", "kerudung", "pashmina", "bergo", "khimar", "mukena"]):
+        cat = "hijab"
+    elif any(k in n_low for k in ["sepatu", "sandal", "heels", "sneakers", "loafers", "flatshoes", "boots"]):
+        cat = "footwear"
+    elif any(k in n_low for k in ["tas", "ransel", "totebag", "slingbag", "dompet", "clutch"]):
+        cat = "bag"
+    elif any(k in n_low for k in ["top", "baju", "kaos", "kemeja", "blouse", "cardigan", "hoodie", "jaket", "sweater", "knit", "vest", "blazer", "outer", "outfit"]):
         cat = "fashion"
     elif any(k in n_low for k in ["serum", "cream", "toner", "sunscreen", "lip", "cushion", "bedak", "masker", "sabun", "lotion", "skincare", "parfum"]):
         cat = "beauty"
@@ -377,7 +387,79 @@ def generate_smart_fallback(payload: dict) -> dict:
     else:
         cat = "general"
 
-    if cat == "fashion":
+    if cat == "bottoms":
+        item_word = "rok" if any(k in n_low for k in ["rok", "skirt"]) else "celana"
+        story_openers = {
+            "hook_ringkas": f"Wargaaa~\nPaling males tuh pas udah siap mau pergi tapi bingung nyari {item_word} yang potongannya pas dan nyaman dipakai 😭\n\nKemarin iseng checkout satu {item_word} random, eh malah kepake terus tiap minggu.",
+            "hook_kejutan": f"GAK NYANGKA BISA DAPET {item_word.upper()} SECAKEP INI WARGA THREADS 😭😭\n\nTadinya cuma dilirik doang karena takut bahannya kaku atau kekecilan, eh pas paketnya dateng dan dicoba... kok jatuhnya bagus banget di kaki??",
+            "storytelling": f"Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku tuh susah banget nyari {item_word} yang bahannya adem, nggak kaku, tapi tetep bikin kaki kelihatan jenjang. Kemarin iseng nyoba satu yang lewat di beranda, dan ternyata...",
+            "review_jujur": f"Banyak yang nanya {item_word} model gini tuh aslinya nerawang atau jahitannya gampang robek nggak sih.\n\nIni review jujur dari aku yang udah beli dan coba pakai sendiri seharian:",
+            "problem_solution": f"Capek banget nggak sih tiap mau hangout atau ngampus tuh bingung milih {item_word} yang nyaman buat gerak tapi tetep rapi 😩\n\nUntung kemarin sempet nemu satu yang beneran nyelametin outfit.",
+            "fomo": f"Pantesan warna sama ukuran yang paling bagus cepet banget habisnya 😭\n\nPas {item_word}-nya nyampe dan aku cobain depan kaca, baru paham kenapa pada rebutan.",
+            "educational": f"Tips biar nggak zonk lagi pas beli {item_word} online:\n\nJangan cuma lihat foto modelnya doang, tapi cek lingkar pinggang, panjangnya, sama jatuh kainnya.\nKemarin aku baru nemu satu yang potongannya pas banget:",
+            "pov": f"POV: Niatnya cuma beli {item_word} cadangan di lemari, eh malah jadi yang paling sering dicuci gara-gara dipake terus wkwkwk 😭",
+            "myth_buster": f"Dulu aku kira kalau mau {item_word} yang cuttingannya rapi dan bikin kelihatan jenjang tuh harus beli di mall yang ratusan ribu.\n\nTernyata nggak juga sih, kemarin baru nemu buktinya sendiri:",
+            "dupe": f"Hampir aja kemarin beli {item_word} di mall yang harganya tiga kali lipat lebih mahal 😭\n\nUntung sempet lihat versi onlinenya dulu, pas dicoba ternyata cuttingan sama bahannya mirip banget!",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nBahannya adem dan nggak kaku, pas dipakai duduk atau jalan juga lega banget, jahitannya rapi.",
+            f"Modelnya gampang banget dipaduin sama atasan apa aja — kaos polos, kemeja, blouse, atau cardigan masuk semua{(' buat ' + audience) if audience else ''}.\n\nDipakai buat santai masuk, buat agak formal juga masih kelihatan niat. Yang udah cobain, share dong... ini termasuk best deal apa gimana?",
+            f"Kemarin pas aku pakai keluar aja sampai ada temen yang nanya belinya di mana, soalnya kelihatan kayak {item_word} mahal padahal harganya masih aman banget di kantong.",
+            f"Kayaknya aku bakalan checkout warna lain lagi sih sebelum stoknya keburu habis wkwk 🤭",
+        ]
+    elif cat == "dress":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nPaling seneng kalau nemu outfit yang tinggal slup langsung rapi tanpa ribet mikirin atasan bawahan 😭\n\nKemarin iseng checkout satu ini, eh malah kepake terus tiap minggu.",
+            "hook_kejutan": "GAK NYANGKA BISA DAPET YANG SECAKEP INI WARGA THREADS 😭😭\n\nTadinya takut bahannya nerawang atau kependekan, eh pas paketnya dateng dan dicoba... kok jatuhnya anggun banget di badan??",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku tuh paling susah nyari yang bahannya adem tapi tetep kelihatan rapi buat acara. Kemarin iseng nyoba satu yang lewat di beranda, dan ternyata...",
+            "review_jujur": "Banyak yang nanya model gini tuh aslinya nerawang atau gerah nggak sih.\n\nIni review jujur dari aku yang udah beli dan coba pakai sendiri seharian:",
+            "problem_solution": "Capek banget nggak sih tiap mau pergi tuh bingung mix & match atasan sama bawahan 😩\n\nUntung kemarin sempet nemu satu yang tinggal pakai langsung rapi.",
+            "fomo": "Pantesan warna yang paling bagus cepet banget ilangnya 😭\n\nPas barangnya nyampe dan aku cobain depan kaca, baru paham kenapa pada rebutan.",
+            "educational": "Tips biar nggak zonk pas beli online:\n\nCek panjang badan, lingkar dada, sama jenis kainnya biar nggak nerawang.\nKemarin aku baru nemu satu yang potongannya pas banget:",
+            "pov": "POV: Niatnya cuma beli buat satu acara doang, eh malah jadi outfit andalan tiap keluar rumah wkwkwk 😭",
+            "myth_buster": "Dulu aku kira kalau mau kelihatan rapi dan mahal tuh harus beli di butik yang ratusan ribu.\n\nTernyata nggak juga sih, kemarin baru nemu buktinya sendiri:",
+            "dupe": "Hampir aja kemarin beli di mall yang harganya tiga kali lipat lebih mahal 😭\n\nUntung sempet lihat versi onlinenya dulu, pas dicoba ternyata jatuhnya mirip banget!",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nBahannya adem, jatuh di badan, nggak nerawang, dan jahitannya rapi banget.",
+            f"Tinggal dipaduin sama tas atau sepatu simpel aja udah langsung kelihatan niat{(' buat ' + audience) if audience else ''}.\n\nYang udah cobain, share dong... ini termasuk best deal apa gimana?",
+            f"Kemarin pas aku pakai keluar aja sampai ada temen yang nanya belinya di mana, soalnya kelihatan mewah padahal harganya masih aman di kantong.",
+            f"Kayaknya aku bakalan checkout warna lain lagi sih sebelum stoknya keburu habis wkwk 🤭",
+        ]
+    elif cat == "hijab":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nSusah banget nyari yang gampang diatur dan nggak bikin gerah seharian, sampai akhirnya nemu satu ini 😭✨",
+            "hook_kejutan": "GAK NYANGKA BISA DAPET YANG SEENAK INI DIPAKAI WARGA THREADS 😭😭\n\nTadinya mikir bakal licin atau lepek, eh pas dicoba... langsung tegak dan rapi seharian!",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku sering kesel karena gampang berantakan pas kena angin. Kemarin iseng nyoba satu ini, dan ternyata...",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nBahannya adem, lembut, gampang dibentuk, dan nggak bikin budek atau gerah.",
+            f"Dipakai seharian{(' buat ' + audience) if audience else ''} tetep rapi dan nggak gampang kusut.",
+            f"Kayaknya bakal koleksi warna netralnya sekalian sih sebelum kehabisan wkwk 🤭",
+        ]
+    elif cat == "footwear":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nAkhirnya nemu alas kaki yang cakep tapi nggak bikin tumit lecet pas dipakai jalan jauh 😭✨",
+            "hook_kejutan": "GAK NYANGKA EMPUKNYA SEGINI WARGA THREADS 😭😭\n\nTadinya kirain bakal keras pas baru dateng, eh pas dicoba jalan... enteng banget!",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nSering banget zonk beli alas kaki online gara-gara solnya keras. Kemarin iseng nyoba satu ini, dan ternyata...",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nSolnya empuk, nggak licin, dan nyaman dipakai jalan lama tanpa bikin kaki pegal.",
+            f"Modelnya gampang masuk ke outfit santai maupun rapi{(' buat ' + audience) if audience else ''}.",
+            f"Harganya juga masih masuk akal banget dibanding kualitasnya yang seoke ini.",
+        ]
+    elif cat == "bag":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nNemu tas yang kelihatannya compact tapi ternyata muat banyak barang harian 😭✨",
+            "hook_kejutan": "GAK NYANGKA BAHANNYA TEBAL DAN RAPI SEGINI WARGA THREADS 😭😭\n\nTadinya kirain bakal tipis, eh pas dateng... kok jahitannya kokoh banget??",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nSusah nyari tas harian yang modelnya cakep tapi tetep fungsional. Kemarin iseng checkout satu ini, dan ternyata...",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nJahitannya rapi, resletingnya lancar, dan muat barang-barang penting buat aktivitas harian.",
+            f"Dipakai buat hangout atau kerja{(' buat ' + audience) if audience else ''} sama-sama masuk dan kelihatan niat.",
+            f"Kayaknya bakal kepake terus tiap hari sih ini wkwk 🤭",
+        ]
+    elif cat == "fashion":
         story_openers = {
             "hook_ringkas": "Wargaaa~\nPaling males tuh pas udah siap mau pergi tapi bingung depan lemari gara-gara baju yang dipakai rasanya gitu-gitu aja 😭\n\nKemarin iseng checkout satu atasan random, eh malah kepake terus tiap minggu.",
             "hook_kejutan": "GAK NYANGKA BISA DAPET ATASAN SECAKEP INI WARGA THREADS 😭😭\n\nTadinya cuma dilirik doang karena mikir bahannya paling tipis, eh pas paketnya dateng dan dicoba... kok bagus banget jatuhnya??",

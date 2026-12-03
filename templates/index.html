@@ -583,6 +583,16 @@
             closeSettings();
         }
 
+        let lastAutoProductName = '';
+        document.getElementById('productUrl').addEventListener('input', () => {
+            const nameInput = document.getElementById('productName');
+            if (lastAutoProductName && nameInput.value.trim() === lastAutoProductName) {
+                nameInput.value = '';
+                lastAutoProductName = '';
+                document.getElementById('detectedBox').classList.remove('show');
+            }
+        });
+
         async function scrapeLink() {
             const url = document.getElementById('productUrl').value.trim();
             if (!url) return;
@@ -597,6 +607,7 @@
                 });
                 const data = await res.json();
                 if (data.title) {
+                    lastAutoProductName = data.title;
                     document.getElementById('productName').value = data.title;
                     document.getElementById('detectedTitle').innerText = data.title;
                     document.getElementById('detectedDesc').innerText = data.description || '';
@@ -647,6 +658,7 @@
                 const data = await res.json();
                 if (data.error) { alert(data.error); return; }
                 if (data.product_name && !productName) {
+                    lastAutoProductName = data.product_name;
                     document.getElementById('productName').value = data.product_name;
                 }
                 state.lastScripts = data.scripts;
