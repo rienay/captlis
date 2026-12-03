@@ -251,6 +251,39 @@
         }
         .modal-bg.open { display: flex; }
         .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; max-width: 460px; width: 100%; padding: 22px; }
+
+        /* Bank Link Produk */
+        .bank-box {
+            background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px;
+            padding: 12px; margin-bottom: 16px;
+        }
+        .bank-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .bank-counts { display: flex; gap: 6px; font-size: 11px; font-weight: 700; }
+        .badge-pending { background: var(--active-bg); color: var(--rose-text); padding: 3px 8px; border-radius: 99px; border: 1px solid var(--border-active); }
+        .badge-done { background: var(--green-bg); color: var(--green-text); padding: 3px 8px; border-radius: 99px; }
+        .bank-filters { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
+        .bank-filter-btn {
+            padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer;
+        }
+        .bank-filter-btn.active { background: var(--active-bg); color: var(--text); border-color: var(--border-active); }
+        .bank-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+        .bank-item {
+            background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+            padding: 10px; display: flex; flex-direction: column; gap: 6px;
+        }
+        .bank-item.is-done { opacity: 0.78; }
+        .bank-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+        .bank-item-title { font-size: 12.5px; font-weight: 700; color: var(--text); word-break: break-word; }
+        .bank-item-url { font-size: 11px; color: var(--muted); word-break: break-all; }
+        .bank-item-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .btn-mini {
+            padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--surface); color: var(--text); font-size: 11.5px; font-weight: 700; cursor: pointer;
+        }
+        .btn-mini-primary {
+            background: var(--accent-grad); color: #111827; border: none;
+        }
     </style>
 </head>
 <body>
@@ -305,13 +338,38 @@
                             <input type="text" id="productUrl" placeholder="https://shopee.co.id/... atau vt.tiktok.com/..." onpaste="setTimeout(scrapeLink, 200)">
                         </div>
                         <button class="btn-search" id="btnScrape" onclick="scrapeLink()" title="Ambil Info Produk">🔍</button>
+                        <button class="btn-search" onclick="saveCurrentUrlToBank()" title="Simpan ke Bank Link">💾</button>
                     </div>
-                    <p class="helper">Info produk akan diambil secara otomatis setelah anda paste link.</p>
+                    <p class="helper">Info produk akan diambil secara otomatis setelah anda paste link. Klik 💾 untuk menimbun link.</p>
                     <div class="detected-box" id="detectedBox">
                         <div class="detected-tag">PRODUK TERDETEKSI</div>
                         <div class="detected-title" id="detectedTitle">-</div>
                         <div class="helper" id="detectedDesc" style="margin-top: 4px; color: var(--output-text);"></div>
                     </div>
+                </div>
+
+                <!-- BANK LINK PRODUK -->
+                <div class="bank-box" id="bankBox">
+                    <div class="bank-head">
+                        <div class="section-heading" style="margin-bottom:0; font-size:13.5px;">📦 Bank Link Produk</div>
+                        <div class="bank-counts">
+                            <span class="badge-pending" id="bankPendingCount">⏳ Belum: 0</span>
+                            <span class="badge-done" id="bankDoneCount">✅ Sudah: 0</span>
+                        </div>
+                    </div>
+                    <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+                        <textarea id="bulkLinksInput" class="textarea" style="min-height:60px; font-size:12.5px;" placeholder="Tempel 1 atau banyak link Shopee/TikTok sekaligus (1 link per baris) untuk ditimbun..."></textarea>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button class="btn-mini" onclick="addBulkLinks()">➕ Timbun Link</button>
+                            <button class="btn-mini btn-mini-primary" onclick="generateNextPending()">▶ Buat Konten Berikutnya</button>
+                        </div>
+                    </div>
+                    <div class="bank-filters">
+                        <button class="bank-filter-btn active" id="filter_all" onclick="setBankFilter('all')">Semua</button>
+                        <button class="bank-filter-btn" id="filter_pending" onclick="setBankFilter('pending')">⏳ Belum Jadi Konten</button>
+                        <button class="bank-filter-btn" id="filter_done" onclick="setBankFilter('done')">✅ Sudah Jadi Konten</button>
+                    </div>
+                    <div class="bank-list" id="bankList"></div>
                 </div>
 
                 <div class="field">
@@ -669,6 +727,9 @@
                     lastAutoProductName = data.product_name;
                     document.getElementById('productName').value = data.product_name;
                 }
+                if (url) {
+                    markBankLinkDone(url, data.product_name || productName, lastScrapedDescription);
+                }
                 state.lastScripts = data.scripts;
                 document.getElementById('engineBadge').innerText = '⚡ ' + (data.engine || 'ID');
                 renderOutput();
@@ -755,6 +816,154 @@
                 area.appendChild(createCard('🛍️ Caption Shopee Video', cap, badge));
             }
         }
+
+        // ===== BANK LINK PRODUK (SIMPAN & LACAK STATUS) =====
+        const BANK_KEY = 'vk_link_bank_v1';
+        let bankFilter = 'all';
+
+        function escHtml(s) {
+            return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+        function loadBank() {
+            try { return JSON.parse(localStorage.getItem(BANK_KEY) || '[]'); }
+            catch (e) { return []; }
+        }
+        function saveBank(items) {
+            localStorage.setItem(BANK_KEY, JSON.stringify(items));
+            renderBank();
+        }
+        function normalizeUrl(u) {
+            return (u || '').trim();
+        }
+        function addUrlsToBank(rawUrls, titleOverride = '', descOverride = '') {
+            const bank = loadBank();
+            const existing = new Set(bank.map(x => x.url));
+            let added = 0;
+            for (const raw of rawUrls) {
+                const u = normalizeUrl(raw);
+                if (!u || !u.startsWith('http') || existing.has(u)) continue;
+                existing.add(u);
+                bank.unshift({
+                    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                    url: u,
+                    title: titleOverride || '',
+                    description: descOverride || '',
+                    done: false,
+                    createdAt: new Date().toISOString()
+                });
+                added++;
+            }
+            saveBank(bank);
+            return added;
+        }
+        function saveCurrentUrlToBank() {
+            const u = document.getElementById('productUrl').value.trim();
+            if (!u || !u.startsWith('http')) {
+                alert('Masukkan link produk yang valid dulu (diawali http/https).');
+                return;
+            }
+            const t = document.getElementById('productName').value.trim();
+            const added = addUrlsToBank([u], t, lastScrapedDescription);
+            if (added === 0) alert('Link ini sudah ada di Bank Link Produk.');
+        }
+        function addBulkLinks() {
+            const box = document.getElementById('bulkLinksInput');
+            const lines = box.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            if (lines.length === 0) {
+                alert('Tempel minimal 1 link produk dulu.');
+                return;
+            }
+            const added = addUrlsToBank(lines);
+            box.value = '';
+            alert(added > 0 ? `${added} link baru disimpan ke Bank Link!` : 'Semua link tersebut sudah ada di Bank Link.');
+        }
+        function markBankLinkDone(url, title = '', desc = '') {
+            const bank = loadBank();
+            const idx = bank.findIndex(x => x.url === normalizeUrl(url));
+            if (idx === -1) return;
+            bank[idx].done = true;
+            if (title && !bank[idx].title) bank[idx].title = title;
+            if (desc && !bank[idx].description) bank[idx].description = desc;
+            bank[idx].doneAt = new Date().toISOString();
+            saveBank(bank);
+        }
+        function toggleBankItem(id) {
+            const bank = loadBank();
+            const item = bank.find(x => x.id === id);
+            if (!item) return;
+            item.done = !item.done;
+            saveBank(bank);
+        }
+        function deleteBankItem(id) {
+            const bank = loadBank().filter(x => x.id !== id);
+            saveBank(bank);
+        }
+        function setBankFilter(f) {
+            bankFilter = f;
+            document.querySelectorAll('.bank-filter-btn').forEach(b => b.classList.remove('active'));
+            const el = document.getElementById('filter_' + f);
+            if (el) el.classList.add('active');
+            renderBank();
+        }
+        async function useBankItem(id) {
+            const bank = loadBank();
+            const item = bank.find(x => x.id === id);
+            if (!item) return;
+            document.getElementById('productUrl').value = item.url;
+            document.getElementById('productName').value = item.title || '';
+            lastAutoProductName = item.title || '';
+            lastScrapedDescription = item.description || '';
+            if (item.title) {
+                document.getElementById('detectedTitle').innerText = item.title;
+                document.getElementById('detectedDesc').innerText = item.description || '';
+                document.getElementById('detectedBox').classList.add('show');
+            } else {
+                document.getElementById('detectedBox').classList.remove('show');
+            }
+            await generateScript();
+        }
+        function generateNextPending() {
+            const next = loadBank().find(x => !x.done);
+            if (!next) {
+                alert('Semua link di Bank Link sudah jadi konten! Tambahkan link baru dulu.');
+                return;
+            }
+            useBankItem(next.id);
+        }
+        function renderBank() {
+            const bank = loadBank();
+            const pendingCount = bank.filter(x => !x.done).length;
+            const doneCount = bank.filter(x => x.done).length;
+            document.getElementById('bankPendingCount').innerText = '⏳ Belum: ' + pendingCount;
+            document.getElementById('bankDoneCount').innerText = '✅ Sudah: ' + doneCount;
+
+            const filtered = bank.filter(x => {
+                if (bankFilter === 'pending') return !x.done;
+                if (bankFilter === 'done') return x.done;
+                return true;
+            });
+            const listEl = document.getElementById('bankList');
+            if (filtered.length === 0) {
+                listEl.innerHTML = '<div class="helper" style="text-align:center; padding:10px 0;">Belum ada link di daftar ini.</div>';
+                return;
+            }
+            listEl.innerHTML = filtered.map(item => `
+                <div class="bank-item ${item.done ? 'is-done' : ''}">
+                    <div class="bank-item-top">
+                        <div>
+                            <div class="bank-item-title">${item.done ? '✅' : '⏳'} ${escHtml(item.title || 'Belum di-scrape (otomatis saat dibuat)')}</div>
+                            <div class="bank-item-url">${escHtml(item.url)}</div>
+                        </div>
+                    </div>
+                    <div class="bank-item-actions">
+                        <button class="btn-mini btn-mini-primary" onclick="useBankItem('${item.id}')">✨ ${item.done ? 'Buat Ulang' : 'Buat Konten'}</button>
+                        <button class="btn-mini" onclick="toggleBankItem('${item.id}')">${item.done ? '↩️ Tandai Belum' : '✓ Tandai Sudah'}</button>
+                        <button class="btn-mini" onclick="deleteBankItem('${item.id}')">🗑️</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+        renderBank();
     </script>
 </body>
 </html>
