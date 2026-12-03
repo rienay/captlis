@@ -9,6 +9,11 @@ Versi ini sudah disesuaikan supaya:
 Backend & logika generate kontennya **tidak diubah** — tetap pakai engine lokal gratis tanpa API key,
 atau bisa disambungkan ke Google Gemini / Groq lewat tombol ⚙️ Pengaturan AI di aplikasi.
 
+**Perbaikan kecil dari versi asli:** ada bug di fungsi ambil-info-link (`extract_product_from_url`)
+yang bisa bikin nama produk "ketebak ngaco" (ambil kode acak dari link pendek itu sendiri) kalau
+koneksi ke Shopee/TikTok gagal total. Sudah diperbaiki supaya kalau itu terjadi, aplikasi jujur
+minta kamu ketik nama produk manual — bukan asal nebak.
+
 ---
 
 ## 1. Coba dulu di komputer sendiri (opsional)
@@ -47,9 +52,15 @@ untuk hosting gratis dan tidak merusak data/pengaturan.
 
 ### Alternatif gratis lain
 - **Railway.app** — caranya mirip, tinggal connect repo GitHub, Railway otomatis mendeteksi `Procfile`.
-- ⚠️ **Hindari PythonAnywhere free tier** untuk app ini — paket gratisnya memblokir koneksi keluar ke
-  domain selain yang di-whitelist, jadi fitur ambil info link produk & AI gratis (Pollinations/Gemini/Groq)
-  tidak akan jalan.
+- **PythonAnywhere free tier** — bisa dipakai, tapi dengan catatan (paket gratisnya cuma boleh akses
+  domain yang di-whitelist mereka):
+  - ✅ API key **Google Gemini** & **Groq** tetap jalan (domainnya sudah di-whitelist PythonAnywhere).
+  - ✅ Engine lokal gratis "Smart Viral Formula" tetap jalan (tidak butuh internet sama sekali).
+  - ❌ Engine gratis-tanpa-API-key (`text.pollinations.ai`) **tidak** jalan — otomatis fallback ke
+    Smart Viral Formula, jadi aplikasi tetap menghasilkan skrip, cuma bukan dari AI generatif.
+  - ❌ Fitur "tempel link produk → auto-ambil nama produk" (scrape Shopee/TikTok) **tidak** jalan,
+    karena domain marketplace tidak di-whitelist. Tinggal ketik manual nama produknya saja.
+  - Kalau mau semua fitur jalan 100% tanpa catatan di atas, pakai **Render** atau **Railway**.
 
 ---
 

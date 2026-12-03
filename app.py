@@ -56,6 +56,7 @@ def extract_product_from_url(url: str) -> dict:
         ),
     ]
     final_url = url
+    connected_ok = False  # True kalau minimal 1 percobaan HTTP benar-benar nyampe ke server (apa pun hasilnya)
     for ua in ua_list:
         headers = {
             "User-Agent": ua,
@@ -63,6 +64,7 @@ def extract_product_from_url(url: str) -> dict:
         }
         try:
             resp = requests.get(url, headers=headers, timeout=8, allow_redirects=True)
+            connected_ok = True
             final_url = resp.url
             result["url"] = final_url
             if resp.status_code == 200 and "<html" in resp.text.lower():
@@ -101,8 +103,23 @@ def extract_product_from_url(url: str) -> dict:
             continue
 
     # 2. Fallback cerdas: parsing slug URL Shopee / TikTok / Tokopedia
+    # PENTING: fallback ini HANYA boleh jalan kalau "final_url" beneran hasil redirect ke
+    # halaman produk asli (atau minimal sempat konek ke server). Kalau koneksi gagal TOTAL
+    # (connected_ok masih False) dan link-nya adalah link pendek, "final_url" masih sama
+    # persis dengan link pendek aslinya — mengambil slug dari situ cuma akan menghasilkan
+    # kode acak link pendeknya sendiri (bukan nama produk), jadi harus diskip dan minta
+    # user ketik manual saja.
+    short_link_hosts = {
+        "s.shopee.co.id", "shp.ee", "shopee.link",
+        "vt.tiktok.com", "vm.tiktok.com", "va.tiktok.com",
+    }
+    original_host = urllib.parse.urlparse(url).netloc.lower()
+    is_unresolved_short_link = (
+        original_host in short_link_hosts and final_url == url and not connected_ok
+    )
+
     ignored_slugs = {"opaanlp", "product", "universal-link", "share", "item", "detail", "shop"}
-    if not result["title"]:
+    if not result["title"] and not is_unresolved_short_link:
         path = urllib.parse.unquote(urllib.parse.urlparse(final_url).path).strip("/")
         # Pola Shopee: Nama-Produk-Keren-i.12345.67890
         m_shopee = re.match(r"^(.+?)-i\.\d+\.\d+", path)
