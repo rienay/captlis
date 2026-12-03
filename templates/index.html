@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
+    <title>Captlis — AI Generator Skrip Viral</title>
+    <meta name="description" content="Generator skrip konten viral TikTok, Threads, Facebook & Shopee Video — gratis, Bahasa Indonesia.">
+    <meta name="theme-color" content="#120d10">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Captlis">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* Dark theme — softened so long sessions don't strain the eyes:
+               no pure black, no pure white, toned-down accent instead of a hot neon red */
+            --bg: #151213;
+            --surface: #1c1819;
+            --surface-2: #262021;
+            --border: rgba(255, 255, 255, 0.09);
+            --border-active: #d6456a;
+            --active-bg: rgba(214, 69, 106, 0.14);
+            --text: #ece8e6;
+            --muted: #a6a0a0;
+            --output-text: #d8d3d0;
+            --accent-grad: linear-gradient(90deg, #e2536f 0%, #e8974a 100%);
+            --accent-shadow: rgba(226, 83, 111, 0.18);
+            --card-bg: #191516;
+            --glow: rgba(214, 69, 106, 0.07);
+            --accent-rgb: 214, 69, 106;
+            --rose-text: #fb7185;
+            --green-text: #4ade80;
+            --green-bg: rgba(34,197,94,0.12);
+            --modal-overlay: rgba(0,0,0,0.75);
+            color-scheme: dark;
+        }
+        html[data-theme="light"] {
+            /* Light theme — warm paper tone, not stark white */
+            --bg: #f6f2ee;
+            --surface: #ffffff;
+            --surface-2: #f0ebe6;
+            --border: rgba(30, 20, 20, 0.1);
+            --border-active: #c13a5c;
+            --active-bg: rgba(193, 58, 92, 0.08);
+            --text: #2b2220;
+            --muted: #756a66;
+            --output-text: #3a2f2c;
+            --accent-grad: linear-gradient(90deg, #d8415f 0%, #e08436 100%);
+            --accent-shadow: rgba(216, 65, 95, 0.18);
+            --card-bg: #fbf8f5;
+            --glow: rgba(193, 58, 92, 0.05);
+            --accent-rgb: 193, 58, 92;
+            --rose-text: #c13a5c;
+            --green-text: #15803d;
+            --green-bg: rgba(21,128,61,0.1);
+            --modal-overlay: rgba(30,20,20,0.45);
+            color-scheme: light;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; -webkit-tap-highlight-color: transparent; }
+        html, body { overflow-x: hidden; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            min-height: 100dvh;
+            line-height: 1.6;
+            font-size: 15px;
+            background-image: radial-gradient(circle at 20% 0%, var(--glow), transparent 40%);
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            transition: background-color .2s, color .2s;
+        }
+
+        .nav {
+            position: sticky; top: 0; z-index: 50;
+            background: color-mix(in srgb, var(--bg) 85%, transparent);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border);
+        }
+        .nav-inner {
+            max-width: 1120px; margin: 0 auto; padding: 14px 20px;
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .logo { font-size: 19px; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+        .badge-free {
+            background: var(--accent-grad); color: #111; font-size: 11px; font-weight: 800;
+            padding: 3px 9px; border-radius: 99px;
+        }
+        .btn-ghost {
+            background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+            padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+
+        .container { max-width: 1120px; margin: 0 auto; padding: 24px 16px 80px; }
+        .layout { display: grid; grid-template-columns: 1fr 1.05fr; gap: 24px; align-items: start; }
+        .panel-output { position: sticky; top: 76px; }
+
+        /* ===== Mobile tuning: bigger tap targets, no sticky double-scroll, tighter spacing ===== */
+        @media (max-width: 920px) {
+            .layout { grid-template-columns: 1fr; gap: 16px; }
+            .panel-output { position: static; }
+        }
+        @media (max-width: 560px) {
+            .container { padding: 16px 12px 70px; }
+            .panel { padding: 16px; border-radius: 16px; }
+            .nav-inner { padding: 12px 14px; }
+            .logo { font-size: 17px; }
+            .btn-ghost { padding: 8px 10px; font-size: 12px; }
+            .card-opt, .mood-opt { min-height: 48px; }
+            .card-opt .title, .mood-opt .title { font-size: 13.5px; }
+            .btn-generate { padding: 16px 18px; font-size: 15.5px; }
+            .btn-search { width: 48px; height: 48px; }
+            .tab-btn { padding: 9px 12px; font-size: 12.5px; }
+            .grid-3 { gap: 8px; }
+            .hide-xs { display: none; }
+        }
+        /* Comfortable minimum touch size everywhere on touch devices */
+        @media (pointer: coarse) {
+            .btn-ghost, .tab-btn, .btn-copy, .btn-search, .card-opt, .mood-opt, .mode-pill { min-height: 42px; }
+        }
+
+        .panel {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 18px; padding: 22px;
+        }
+        .section-heading { font-size: 16px; font-weight: 800; margin-bottom: 16px; color: var(--text); }
+        .label-upper {
+            font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+            color: var(--muted); text-transform: uppercase; margin-bottom: 10px; display: block;
+        }
+        .label-normal { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 8px; display: block; }
+        .helper { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+        /* Link Input Box */
+        .link-wrap {
+            display: flex; align-items: center; gap: 8px;
+        }
+        .link-input-box {
+            flex: 1; display: flex; align-items: center; gap: 10px;
+            background: var(--card-bg); border: 1.5px solid var(--border-active);
+            border-radius: 12px; padding: 0 14px;
+            box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.1);
+        }
+        .link-input-box input {
+            width: 100%; background: transparent; border: none; outline: none;
+            color: var(--text); padding: 12px 0; font-size: 14px;
+        }
+        .btn-search {
+            width: 46px; height: 46px; border-radius: 12px;
+            background: var(--surface-2); border: 1px solid var(--border);
+            color: var(--text); font-size: 17px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        }
+        .btn-search:hover { border-color: var(--border-active); }
+
+        .input, .textarea, .select {
+            width: 100%; background: var(--card-bg); color: var(--text);
+            border: 1px solid var(--border); border-radius: 12px;
+            padding: 12px 14px; font-size: 14px; outline: none; transition: 0.15s;
+        }
+        .input:focus, .textarea:focus { border-color: var(--border-active); }
+        .textarea { min-height: 82px; resize: vertical; }
+        .char-counter { text-align: right; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+        .field { margin-bottom: 20px; }
+
+        /* Platform Cards (3 columns) */
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        .card-opt {
+            background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px;
+            padding: 14px 10px; text-align: center; cursor: pointer; transition: 0.15s; user-select: none;
+        }
+        .card-opt .ico { font-size: 22px; display: block; margin-bottom: 6px; }
+        .card-opt .title { font-size: 13px; font-weight: 700; color: var(--text); }
+        .card-opt .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+        .card-opt.active {
+            background: var(--active-bg); border-color: var(--border-active);
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.3);
+        }
+
+        /* Mood Cards (Left aligned icon + text like screenshot 4) */
+        .mood-opt {
+            background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px;
+            padding: 13px 14px; cursor: pointer; transition: 0.15s; user-select: none;
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        .mood-opt .ico { font-size: 18px; }
+        .mood-opt .title { font-size: 13px; font-weight: 700; color: var(--text); }
+        .mood-opt.active { background: var(--active-bg); border-color: var(--border-active); }
+
+        /* Mode Mini Pills */
+        .mode-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        .mode-pill {
+            flex: 1; text-align: center; padding: 9px 10px; border-radius: 10px;
+            background: var(--card-bg); border: 1px solid var(--border); font-size: 12px; font-weight: 700;
+            color: var(--muted); cursor: pointer;
+        }
+        .mode-pill.active { background: var(--active-bg); border-color: var(--border-active); color: var(--text); }
+
+        .detected-box {
+            display: none; margin-top: 12px;
+            background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.35);
+            border-radius: 12px; padding: 12px 14px;
+        }
+        .detected-box.show { display: block; }
+        .detected-tag { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: var(--rose-text); text-transform: uppercase; margin-bottom: 4px; }
+        .detected-title { font-size: 14px; font-weight: 700; color: var(--text); }
+
+        /* Generate Button */
+        .btn-generate {
+            width: 100%; padding: 15px 20px; border: none; border-radius: 14px;
+            background: var(--accent-grad); color: #111827; font-size: 15px; font-weight: 800;
+            cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+            box-shadow: 0 10px 25px rgba(var(--accent-rgb), 0.25); transition: 0.15s;
+        }
+        .btn-generate:hover { filter: brightness(1.06); transform: translateY(-1px); }
+        .btn-generate:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+        /* Output Panel */
+        .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+        .tab-btn {
+            padding: 8px 13px; border-radius: 10px; border: 1px solid transparent;
+            background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer;
+        }
+        .tab-btn.active { background: var(--active-bg); color: var(--text); border-color: var(--border-active); }
+
+        .output-card {
+            background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px;
+            padding: 15px; margin-bottom: 12px;
+        }
+        .output-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .output-label { font-size: 12px; font-weight: 800; color: var(--rose-text); text-transform: uppercase; letter-spacing: 0.04em; }
+        .output-body { font-size: 14.5px; color: var(--output-text); white-space: pre-wrap; line-height: 1.7; }
+        .btn-copy {
+            background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+            padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+        }
+        .btn-copy.copied { background: var(--green-text); color: #052e16; border-color: var(--green-text); }
+        .char-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--green-bg); color: var(--green-text); margin-left: 6px; }
+        .engine-tag { font-size: 11px; color: var(--green-text); background: var(--green-bg); padding: 4px 10px; border-radius: 99px; font-weight: 700; }
+        .empty-state { text-align: center; padding: 50px 16px; color: var(--muted); font-size: 14px; }
+
+        /* Modal */
+        .modal-bg {
+            position: fixed; inset: 0; background: var(--modal-overlay); backdrop-filter: blur(6px);
+            display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+        }
+        .modal-bg.open { display: flex; }
+        .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; max-width: 460px; width: 100%; padding: 22px; }
+    </style>
+</head>
+<body>
+    <nav class="nav">
+        <div class="nav-inner">
+            <div class="logo">
+                <span>⚡ Captlis</span>
+                <span class="badge-free">GRATIS</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+                <button class="btn-ghost" id="btnInstall" onclick="installApp()" style="display:none;">⬇️ Pasang</button>
+                <button class="btn-ghost" id="btnTheme" onclick="toggleTheme()" title="Ganti tema terang/gelap">🌙</button>
+                <button class="btn-ghost" onclick="openSettings()">⚙️ <span class="hide-xs">Pengaturan AI</span></button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="layout">
+            <!-- KIRI: FORM PERSIS VIRALKAYA -->
+            <div class="panel">
+                <div class="field">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <span class="label-normal" style="margin-bottom: 0;">Pilih mode</span>
+                        <button class="btn-ghost" onclick="resetForm()" style="padding: 5px 10px; font-size: 12px;">🔄 Kosongkan</button>
+                    </div>
+                    <div class="grid-2" data-group="mode">
+                        <div class="card-opt active" data-val="affiliate" style="text-align: left; padding: 12px 14px;">
+                            <div class="title">🔥 Affiliate</div>
+                            <div class="sub">Link produk</div>
+                        </div>
+                        <div class="card-opt" data-val="organic" style="text-align: left; padding: 12px 14px;">
+                            <div class="title">✨ Organik</div>
+                            <div class="sub">Topik / Ide</div>
+                        </div>
+                        <div class="card-opt" data-val="business" style="text-align: left; padding: 12px 14px;">
+                            <div class="title">🏢 Bisnis</div>
+                            <div class="sub">Promosi bisnis anda</div>
+                        </div>
+                        <div class="card-opt" data-val="idea" style="text-align: left; padding: 12px 14px;">
+                            <div class="title">💡 Ide</div>
+                            <div class="sub">Produk top</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label class="label-normal">Link produk affiliate</label>
+                    <div class="link-wrap">
+                        <div class="link-input-box">
+                            <span>🔗</span>
+                            <input type="text" id="productUrl" placeholder="https://shopee.co.id/... atau vt.tiktok.com/..." onpaste="setTimeout(scrapeLink, 200)">
+                        </div>
+                        <button class="btn-search" id="btnScrape" onclick="scrapeLink()" title="Ambil Info Produk">🔍</button>
+                    </div>
+                    <p class="helper">Info produk akan diambil secara otomatis setelah anda paste link.</p>
+                    <div class="detected-box" id="detectedBox">
+                        <div class="detected-tag">PRODUK TERDETEKSI</div>
+                        <div class="detected-title" id="detectedTitle">-</div>
+                        <div class="helper" id="detectedDesc" style="margin-top: 4px; color: var(--output-text);"></div>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label class="label-normal">Nama Produk / Topik *</label>
+                    <input type="text" id="productName" class="input" placeholder="Ketik nama produk atau ide konten...">
+                </div>
+
+                <div class="section-heading" style="margin-top: 8px;">Pengaturan Konten</div>
+
+                <div class="field">
+                    <span class="label-upper">Platform Utama</span>
+                    <div class="grid-3" id="platformGroup">
+                        <div class="card-opt active" data-platform="tiktok" onclick="selectPlatform('tiktok', this)">
+                            <span class="ico">🎬</span>
+                            <div class="title">TikTok</div>
+                        </div>
+                        <div class="card-opt" data-platform="threads" onclick="selectPlatform('threads', this)">
+                            <span class="ico">🧵</span>
+                            <div class="title">Threads</div>
+                        </div>
+                        <div class="card-opt" data-platform="facebook" onclick="selectPlatform('facebook', this)">
+                            <span class="ico">👥</span>
+                            <div class="title">Facebook</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DURASI VIDEO -->
+                <div class="field" id="durationBox">
+                    <span class="label-upper">Durasi Video</span>
+                    <div class="grid-3" data-group="duration">
+                        <div class="card-opt active" data-val="30s" style="padding: 11px;"><div class="title">30s</div></div>
+                        <div class="card-opt" data-val="1 min" style="padding: 11px;"><div class="title">1 min</div></div>
+                        <div class="card-opt" data-val="2 min" style="padding: 11px;"><div class="title">2 min</div></div>
+                    </div>
+                </div>
+
+                <!-- PANJANG THREAD -->
+                <div class="field" id="threadLenBox" style="display: none;">
+                    <span class="label-upper">Panjang Thread</span>
+                    <div class="grid-2" data-group="thread_length">
+                        <div class="card-opt" data-val="1">
+                            <div class="title">1 post</div>
+                            <div class="sub">Single</div>
+                        </div>
+                        <div class="card-opt active" data-val="3">
+                            <div class="title">3 post</div>
+                            <div class="sub">Triple-fold</div>
+                        </div>
+                        <div class="card-opt" data-val="5">
+                            <div class="title">5 post</div>
+                            <div class="sub">Extended</div>
+                        </div>
+                        <div class="card-opt" data-val="10">
+                            <div class="title">10 post</div>
+                            <div class="sub">Deep chain</div>
+                        </div>
+                    </div>
+                    <p class="helper">Post utama + balasan dibuat otomatis sesuai panjang chain.</p>
+                </div>
+
+                <!-- MOOD / STYLE -->
+                <div class="field">
+                    <span class="label-upper">Mood / Style</span>
+                    <div class="grid-2" data-group="mood">
+                        <div class="mood-opt active" data-val="hook_ringkas">
+                            <span class="ico">🪝</span>
+                            <div class="title">Hook Ringkas</div>
+                        </div>
+                        <div class="mood-opt" data-val="hook_kejutan">
+                            <span class="ico">⚡</span>
+                            <div class="title">Hook Kejutan</div>
+                        </div>
+                        <div class="mood-opt" data-val="storytelling">
+                            <span class="ico">📖</span>
+                            <div class="title">Bercerita</div>
+                        </div>
+                        <div class="mood-opt" data-val="review_jujur">
+                            <span class="ico">💬</span>
+                            <div class="title">Review Jujur</div>
+                        </div>
+                        <div class="mood-opt" data-val="problem_solution">
+                            <span class="ico">🎯</span>
+                            <div class="title">Masalah-Penyelesaian</div>
+                        </div>
+                        <div class="mood-opt" data-val="fomo">
+                            <span class="ico">🔥</span>
+                            <div class="title">FOMO / Urgent</div>
+                        </div>
+                        <div class="mood-opt" data-val="educational">
+                            <span class="ico">🎓</span>
+                            <div class="title">Tips Edukasi</div>
+                        </div>
+                        <div class="mood-opt" data-val="pov">
+                            <span class="ico">🎬</span>
+                            <div class="title">POV</div>
+                        </div>
+                        <div class="mood-opt" data-val="myth_buster">
+                            <span class="ico">🧨</span>
+                            <div class="title">Patah Mitos</div>
+                        </div>
+                        <div class="mood-opt" data-val="dupe">
+                            <span class="ico">⚖️</span>
+                            <div class="title">Dupe / Perbandingan</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SPECIAL REQUEST -->
+                <div class="field">
+                    <span class="label-upper">Special Request (Optional)</span>
+                    <textarea id="specialRequest" class="textarea" maxlength="300" placeholder="Contoh: fokus pada harga promo, jangan sebut brand pesaing..." oninput="document.getElementById('reqCount').innerText = this.value.length + '/300'"></textarea>
+                    <div class="char-counter" id="reqCount">0/300</div>
+                </div>
+
+                <!-- TARGET AUDIENCE -->
+                <div class="field">
+                    <span class="label-upper">Target Audience (Optional)</span>
+                    <input type="text" id="targetAudience" class="input" placeholder="Contoh: Wanita 20-35, ibu bekerja, peminat skincare...">
+                </div>
+
+                <button class="btn-generate" id="btnGenerate" onclick="generateScript()">
+                    ✨ Generate content
+                </button>
+            </div>
+
+            <!-- KANAN: OUTPUT -->
+            <div class="panel panel-output">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                    <div class="section-heading" style="margin-bottom: 0;">📄 Hasil Konten Siap Posting</div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button class="btn-ghost" id="btnDownload" onclick="downloadAll()" style="display:none; padding:6px 10px; font-size:12px;">⬇️ Unduh .txt</button>
+                        <span class="engine-tag" id="engineBadge">Bahasa Indonesia</span>
+                    </div>
+                </div>
+
+                <div class="tabs">
+                    <button class="tab-btn active" id="tab_tiktok" onclick="switchTab('tiktok', this)">🎬 TikTok</button>
+                    <button class="tab-btn" id="tab_threads" onclick="switchTab('threads', this)">🧵 Threads</button>
+                    <button class="tab-btn" id="tab_facebook" onclick="switchTab('facebook', this)">👥 Facebook</button>
+                    <button class="tab-btn" id="tab_shopee" onclick="switchTab('shopee', this)">🛍️ Shopee Video</button>
+                </div>
+
+                <div id="outputArea">
+                    <div class="empty-state">
+                        Tempel link produk atau ketik nama produk di sebelah kiri, pilih Mood &amp; Platform, lalu klik <b>✨ Generate content</b>!
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Settings -->
+    <div class="modal-bg" id="settingsModal">
+        <div class="modal">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <div class="section-heading" style="margin-bottom: 0;">⚙️ Pengaturan AI Engine</div>
+                <button class="btn-ghost" onclick="closeSettings()" style="padding: 4px 10px;">✕</button>
+            </div>
+            <p class="helper" style="margin-bottom: 14px;">
+                Gratis tanpa API Key! Jika ingin memakai API Key gratis Google Gemini (`AIza...`) atau Groq (`gsk_...`), masukkan di bawah.
+            </p>
+            <div class="field">
+                <label class="label-normal">Mode Engine</label>
+                <select id="aiProvider" class="select">
+                    <option value="auto">Otomatis (Gratis Tanpa Key)</option>
+                    <option value="gemini">Google Gemini Flash</option>
+                    <option value="groq">Groq Llama 3.3 70B</option>
+                    <option value="local">Smart Viral Formula Lokal (Cepat)</option>
+                </select>
+            </div>
+            <div class="field">
+                <label class="label-normal">API Key (Opsional)</label>
+                <input type="password" id="aiApiKey" class="input" placeholder="AIza... atau gsk_...">
+            </div>
+            <button class="btn-generate" onclick="saveSettings()">💾 Simpan</button>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:5055' : '';
+
+        // ===== Tema terang/gelap (biar nyaman di mata, bisa dipilih manual & diingat) =====
+        function applyTheme(mode) {
+            document.documentElement.setAttribute('data-theme', mode);
+            document.getElementById('btnTheme').innerText = mode === 'light' ? '☀️' : '🌙';
+            localStorage.setItem('vk_theme', mode);
+        }
+        (function initTheme() {
+            const saved = localStorage.getItem('vk_theme');
+            const preferred = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+            applyTheme(preferred);
+        })();
+        function toggleTheme() {
+            const current = document.documentElement.getAttribute('data-theme') || 'dark';
+            applyTheme(current === 'dark' ? 'light' : 'dark');
+        }
+
+        // ===== PWA: bisa "didownload" / dipasang ke layar HP =====
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            });
+        }
+        let deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            document.getElementById('btnInstall').style.display = 'inline-flex';
+        });
+        function installApp() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            deferredInstallPrompt.userChoice.finally(() => {
+                deferredInstallPrompt = null;
+                document.getElementById('btnInstall').style.display = 'none';
+            });
+        }
+        window.addEventListener('appinstalled', () => {
+            document.getElementById('btnInstall').style.display = 'none';
+        });
+        let state = {
+            mode: 'affiliate',
+            platform: 'tiktok',
+            duration: '30s',
+            thread_length: 3,
+            mood: 'hook_ringkas',
+            currentTab: 'tiktok',
+            lastScripts: null
+        };
+
+        function resetForm() {
+            document.getElementById('productUrl').value = '';
+            document.getElementById('productName').value = '';
+            document.getElementById('specialRequest').value = '';
+            document.getElementById('reqCount').innerText = '0/300';
+            document.getElementById('targetAudience').value = '';
+            document.getElementById('detectedBox').classList.remove('show');
+        }
+
+        function selectPlatform(plat, el) {
+            state.platform = plat;
+            document.querySelectorAll('#platformGroup .card-opt').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+            document.getElementById('durationBox').style.display = plat === 'tiktok' ? 'block' : 'none';
+            document.getElementById('threadLenBox').style.display = plat === 'threads' ? 'block' : 'none';
+            switchTab(plat, document.getElementById('tab_' + plat));
+        }
+
+        // Bind generic groups
+        document.querySelectorAll('[data-group]').forEach(group => {
+            const key = group.dataset.group;
+            group.querySelectorAll('[data-val]').forEach(opt => {
+                opt.addEventListener('click', () => {
+                    group.querySelectorAll('[data-val]').forEach(c => c.classList.remove('active'));
+                    opt.classList.add('active');
+                    state[key] = opt.dataset.val;
+                });
+            });
+        });
+
+        document.getElementById('aiProvider').value = localStorage.getItem('vk_provider') || 'auto';
+        document.getElementById('aiApiKey').value = localStorage.getItem('vk_apikey') || '';
+        function openSettings() { document.getElementById('settingsModal').classList.add('open'); }
+        function closeSettings() { document.getElementById('settingsModal').classList.remove('open'); }
+        function saveSettings() {
+            localStorage.setItem('vk_provider', document.getElementById('aiProvider').value);
+            localStorage.setItem('vk_apikey', document.getElementById('aiApiKey').value.trim());
+            closeSettings();
+        }
+
+        async function scrapeLink() {
+            const url = document.getElementById('productUrl').value.trim();
+            if (!url) return;
+            const btn = document.getElementById('btnScrape');
+            btn.innerText = '⏳';
+            btn.disabled = true;
+            try {
+                const res = await fetch(API_BASE + '/api/scrape', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url })
+                });
+                const data = await res.json();
+                if (data.title) {
+                    document.getElementById('productName').value = data.title;
+                    document.getElementById('detectedTitle').innerText = data.title;
+                    document.getElementById('detectedDesc').innerText = data.description || '';
+                    document.getElementById('detectedBox').classList.add('show');
+                } else if (data.message) {
+                    document.getElementById('detectedBox').classList.remove('show');
+                    alert(data.message);
+                    document.getElementById('productName').focus();
+                }
+            } catch (e) {
+                alert('Server lokal belum aktif. Pastikan menjalankan: python viralkaya_app.py');
+            } finally {
+                btn.innerText = '🔍';
+                btn.disabled = false;
+            }
+        }
+
+        async function generateScript() {
+            const url = document.getElementById('productUrl').value.trim();
+            const productName = document.getElementById('productName').value.trim();
+            if (!url && !productName) {
+                alert('Masukkan link produk atau nama produk terlebih dahulu!');
+                return;
+            }
+
+            const btn = document.getElementById('btnGenerate');
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Meracik konten...';
+
+            try {
+                const res = await fetch(API_BASE + '/api/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        url,
+                        product_name: productName,
+                        mode: state.mode,
+                        mood: state.mood,
+                        duration: state.duration,
+                        thread_length: parseInt(state.thread_length, 10),
+                        special_request: document.getElementById('specialRequest').value.trim(),
+                        target_audience: document.getElementById('targetAudience').value.trim(),
+                        language: 'id',
+                        provider: localStorage.getItem('vk_provider') || 'auto',
+                        api_key: localStorage.getItem('vk_apikey') || ''
+                    })
+                });
+                const data = await res.json();
+                if (data.error) { alert(data.error); return; }
+                if (data.product_name && !productName) {
+                    document.getElementById('productName').value = data.product_name;
+                }
+                state.lastScripts = data.scripts;
+                document.getElementById('engineBadge').innerText = '⚡ ' + (data.engine || 'ID');
+                renderOutput();
+            } catch (e) {
+                alert('Gagal terhubung ke server: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '✨ Generate content';
+            }
+        }
+
+        function switchTab(tab, el) {
+            state.currentTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            if (el) el.classList.add('active');
+            renderOutput();
+        }
+
+        function copyText(btn, text) {
+            navigator.clipboard.writeText(text).then(() => {
+                const old = btn.innerText;
+                btn.classList.add('copied');
+                btn.innerText = '✅ Tersalin!';
+                setTimeout(() => { btn.classList.remove('copied'); btn.innerText = old; }, 1400);
+            });
+        }
+
+        function createCard(label, content, extraBadge = '') {
+            const safeId = 'txt_' + Math.random().toString(36).slice(2, 9);
+            const div = document.createElement('div');
+            div.className = 'output-card';
+            div.innerHTML = `
+                <div class="output-head">
+                    <span class="output-label">${label} ${extraBadge}</span>
+                    <button class="btn-copy" id="btn_${safeId}">📋 Salin</button>
+                </div>
+                <div class="output-body" id="${safeId}"></div>
+            `;
+            div.querySelector('#' + safeId).textContent = content;
+            div.querySelector('#btn_' + safeId).onclick = function() { copyText(this, content); };
+            return div;
+        }
+
+        function downloadAll() {
+            const s = state.lastScripts;
+            if (!s) return;
+            let text = `CAPTLIS — Hasil Konten (${document.getElementById('productName').value || ''})\n\n`;
+            if (s.tiktok) text += `=== TIKTOK ===\nHook: ${s.tiktok.hook || ''}\n\nSkrip:\n${s.tiktok.script || ''}\n\nCaption:\n${s.tiktok.caption || ''}\n\n`;
+            if (s.threads && s.threads.posts) text += `=== THREADS ===\n` + s.threads.posts.map((p, i) => `[Post ${i + 1}]\n${p}`).join('\n\n') + '\n\n';
+            if (s.facebook) text += `=== FACEBOOK ===\n${s.facebook.post || ''}\n\n`;
+            if (s.shopee) text += `=== SHOPEE VIDEO ===\n${s.shopee.caption || ''}\n`;
+
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            const safeName = (document.getElementById('productName').value || 'konten').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+            a.download = `captlis-${safeName}.txt`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
+
+        function renderOutput() {
+            const area = document.getElementById('outputArea');
+            if (!state.lastScripts) return;
+            document.getElementById('btnDownload').style.display = 'inline-flex';
+            area.innerHTML = '';
+            const s = state.lastScripts;
+
+            if (state.currentTab === 'tiktok' && s.tiktok) {
+                area.appendChild(createCard('🎣 Hook (0-3 Detik)', s.tiktok.hook || ''));
+                area.appendChild(createCard(`🎬 Skrip Video (${state.duration})`, s.tiktok.script || ''));
+                area.appendChild(createCard('📝 Caption & Tagar', s.tiktok.caption || ''));
+            } else if (state.currentTab === 'threads' && s.threads) {
+                const posts = s.threads.posts || [s.threads.post_1, s.threads.post_2, s.threads.post_3].filter(Boolean);
+                posts.forEach((p, idx) => {
+                    const title = idx === 0 ? 'Post utama' : `Reply ${idx}`;
+                    area.appendChild(createCard(title, p));
+                });
+            } else if (state.currentTab === 'facebook' && s.facebook) {
+                area.appendChild(createCard('👥 Postingan Facebook', s.facebook.post || ''));
+            } else if (state.currentTab === 'shopee' && s.shopee) {
+                const cap = s.shopee.caption || '';
+                const badge = `<span class="char-badge">${cap.length}/150 char</span>`;
+                area.appendChild(createCard('🛍️ Caption Shopee Video', cap, badge));
+            }
+        }
+    </script>
+</body>
+</html>

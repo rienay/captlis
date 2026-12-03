@@ -1,0 +1,578 @@
+import json
+import os
+import random
+import re
+import urllib.parse
+from pathlib import Path
+
+import requests
+from bs4 import BeautifulSoup
+from flask import Flask, jsonify, request, render_template, send_from_directory
+from flask_cors import CORS
+
+app = Flask(__name__)
+CORS(app)
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def extract_product_from_url(url: str) -> dict:
+    """
+    Ekstrak nama produk, gambar, dan harga dari tautan Shopee / TikTok / URL umum.
+    Jika situs memblokir scraper (mis. Cloudflare/anti-bot), otomatis ekstrak nama produk dari slug URL!
+    """
+    url = url.strip()
+    result = {
+        "title": "",
+        "description": "",
+        "image": "",
+        "price": "",
+        "source": "URL",
+        "url": url,
+    }
+
+    if not url.startswith("http"):
+        result["title"] = url
+        result["source"] = "Manual"
+        return result
+
+    parsed = urllib.parse.urlparse(url)
+    domain = parsed.netloc.lower()
+    if "shopee" in domain:
+        result["source"] = "Shopee"
+    elif "tiktok" in domain:
+        result["source"] = "TikTok Shop"
+    elif "tokopedia" in domain:
+        result["source"] = "Tokopedia"
+
+    # 1. Coba fetch metadata HTML menggunakan Social Preview User-Agent (WhatsApp / Telegram)
+    #    agar shortlink Shopee/TikTok langsung membuka OpenGraph title, description, dan image!
+    ua_list = [
+        "WhatsApp/2.23.20.0 A",
+        "TelegramBot (like TwitterBot)",
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+    ]
+    final_url = url
+    for ua in ua_list:
+        headers = {
+            "User-Agent": ua,
+            "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        }
+        try:
+            resp = requests.get(url, headers=headers, timeout=8, allow_redirects=True)
+            final_url = resp.url
+            result["url"] = final_url
+            if resp.status_code == 200 and "<html" in resp.text.lower():
+                soup = BeautifulSoup(resp.text, "html.parser")
+                og_title = soup.find("meta", property="og:title")
+                og_desc = soup.find("meta", property="og:description")
+                og_img = soup.find("meta", property="og:image")
+
+                raw_title = ""
+                if og_title and og_title.get("content"):
+                    raw_title = og_title["content"].strip()
+                elif soup.title and soup.title.string:
+                    raw_title = soup.title.string.strip()
+
+                if raw_title:
+                    # Bersihkan prefix "Jual " dan suffix "| Shopee Indonesia"
+                    clean_t = re.sub(r"^Jual\s+", "", raw_title, flags=re.IGNORECASE)
+                    clean_t = re.sub(r"\s*\|\s*Shopee.*$", "", clean_t, flags=re.IGNORECASE).strip()
+                    if (
+                        clean_t
+                        and "shopee" not in clean_t.lower()[:12]
+                        and "login" not in clean_t.lower()
+                        and "captcha" not in clean_t.lower()
+                        and "halaman tidak tersedia" not in clean_t.lower()
+                    ):
+                        result["title"] = clean_t
+
+                if og_desc and og_desc.get("content"):
+                    result["description"] = og_desc["content"].strip()
+                if og_img and og_img.get("content"):
+                    result["image"] = og_img["content"].strip()
+
+                if result["title"]:
+                    break
+        except Exception:
+            continue
+
+    # 2. Fallback cerdas: parsing slug URL Shopee / TikTok / Tokopedia
+    ignored_slugs = {"opaanlp", "product", "universal-link", "share", "item", "detail", "shop"}
+    if not result["title"]:
+        path = urllib.parse.unquote(urllib.parse.urlparse(final_url).path).strip("/")
+        # Pola Shopee: Nama-Produk-Keren-i.12345.67890
+        m_shopee = re.match(r"^(.+?)-i\.\d+\.\d+", path)
+        if m_shopee:
+            slug = m_shopee.group(1)
+            if slug.lower() not in ignored_slugs:
+                result["title"] = slug.replace("-", " ").strip()
+        elif path:
+            # Ambil segmen terpanjang yang bukan angka saja dan bukan kata routing
+            segments = [
+                s for s in path.split("/")
+                if s and not s.isdigit() and len(s) > 4 and s.lower() not in ignored_slugs
+            ]
+            if segments:
+                best = max(segments, key=len)
+                best = re.sub(r"[-_]+", " ", best)
+                best = re.sub(r"\.(html|php)$", "", best, flags=re.I).strip()
+                if len(best) > 3 and best.lower() not in ignored_slugs:
+                    result["title"] = best.title()
+
+    if not result["title"]:
+        result["need_manual_title"] = True
+        result["message"] = (
+            f"Link {result['source']} terdeteksi! Karena link pendek diproteksi anti-bot, "
+            "silakan ketik nama produknya di kolom 'Nama Produk'."
+        )
+
+    return result
+
+
+def build_prompt(payload: dict) -> str:
+    product_name = payload.get("product_name", "").strip() or "Produk Viral"
+    product_price = payload.get("price", "").strip()
+    extra_notes = payload.get("special_request", "").strip() or payload.get("notes", "").strip()
+    target_audience = payload.get("target_audience", "").strip()
+    mode = payload.get("mode", "affiliate")
+    mood = payload.get("mood", "problem_solution")
+    duration = payload.get("duration", "30s")
+    thread_length = int(payload.get("thread_length", 3))
+
+    mood_map = {
+        "hook_ringkas": "Hook Ringkas (kalimat pembuka singkat, nampol, langsung bikin penasaran dalam 1 baris)",
+        "hook_kejutan": "Hook Kejutan (fakta mengejutkan / plot twist di awal biar orang berhenti scroll)",
+        "storytelling": "Bercerita (cerita pengalaman pribadi atau kisah nyata yang relate & menyentuh)",
+        "review_jujur": "Review Jujur (gaya ulasan jujur apa adanya, sebutkan kelebihan nyata tanpa lebay)",
+        "problem_solution": "Masalah-Penyelesaian (Problem-Agitate-Solve: sebutkan masalah nyata audiens lalu hadirkan produk ini sebagai penyelamatnya)",
+        "fomo": "FOMO / Urgent (bikin pembaca takut kehabisan, rugi kalau nggak beli sekarang, tekankan promo/stok terbatas)",
+        "educational": "Tips Edukasi (bagikan tips/insight bermanfaat yang relate, lalu selipkan produk secara halus)",
+        "pov": "POV (Point of View: cerita sudut pandang orang pertama yang relatable & bikin penasaran)",
+        "myth_buster": "Patah Mitos (bongkar mitos/kesalahpahaman umum, lalu tunjukkan fakta yang benar dengan produk ini)",
+        "dupe": "Dupe / Perbandingan (bandingkan dengan produk mahal/alternatif lain, tunjukkan kenapa ini jauh lebih worth it)",
+    }
+    mode_map = {
+        "affiliate": "Mode Affiliate: Fokus mempromosikan produk agar orang klik link affiliate / keranjang kuning tanpa terasa kaku.",
+        "organic": "Mode Organik: Fokus membangun personal branding, memancing komentar, diskusi, dan share.",
+        "business": "Mode Bisnis: Sudut pandang pemilik bisnis/brand sendiri yang menawarkan produk/jasa secara autentik.",
+        "idea": "Mode Idea Konten: Berikan sudut pandang segar, unik, dan kreatif untuk produk/topik top agar viral.",
+    }
+
+    price_info = f"Harga/Promo: {product_price}" if product_price else ""
+    notes_info = f"Permintaan Khusus: {extra_notes}" if extra_notes else ""
+    audience_info = f"Target Audiens: {target_audience}" if target_audience else ""
+
+    return f"""Kamu adalah AI Copywriter & Content Strategist kelas dunia (seperti ViralKaya).
+Tugasmu: Buat skrip konten viral siap posting dalam format JSON murni (tanpa markdown ```json) menggunakan **Bahasa Indonesia** yang natural, santai, dan engaging.
+
+Topik / Produk: {product_name}
+{price_info}
+{notes_info}
+{audience_info}
+Mode Konten: {mode_map.get(mode, mode_map['affiliate'])}
+Mood / Style: {mood_map.get(mood, mood_map['problem_solution'])}
+Durasi Video TikTok: {duration}
+Panjang Chain Threads: {thread_length} post (1 post utama + {max(0, thread_length - 1)} replies berurutan)
+
+ATURAN KETAT GAYA BAHASA & STORYTELLING (WAJIB DIPATUHI):
+1. Tulis persis seperti ORANG INDONESIA ASLI ngetik curhatan di HP (pakai "aku", "sumpah", "eh ternyata", "beneran deh", "nyaman pol", "mana harganya segitu doang").
+2. DILARANG KERAS pakai tanda hubung panjang "—" (em-dash), kalimat kaku ala AI/iklan ("jauh lebih praktis", "beneran fungsional", "solusi terbaik", "link affiliate-ku", "sesuaikan kebutuhanmu").
+3. Harus nyambung SPESIFIK dengan jenis barangnya (kalau atasan/baju bahas soal outfit/bahan/gerah/mix & match; kalau skincare bahas kulit; kalau makanan bahas rasa/lapar).
+4. KHUSUS THREADS ("threads"):
+   - Post pertama (Post Utama): Curhatan spesifik pengalaman pribadi yang bikin orang PENASARAN & langsung buka komentar/reply. JANGAN sebut nama barang atau jualan di Post Utama!
+   - Reply tengah: Cerita jujur pas barangnya dateng dan dicoba sendiri (sebut nama barangnya di sini dengan santai).
+   - Reply terakhir: Spill tempat belinya dengan gaya teman ("nih yang kemarin pada nanyain belinya di mana, aku dapet di sini ya:" tanpa bahasa jualan).
+5. "shopee": caption + hashtag WAJIB maksimal 145 karakter total.
+6. "tiktok": sesuaikan panjang skrip dengan durasi {duration}, gaya ngomong santai depan kamera. Sertakan hook, script lengkap dengan timestamp, cta, dan caption + tagar.
+7. "threads": buat array "posts" berisi TEPAT {thread_length} string (Post utama + replies berantai).
+8. "facebook": buat postingan Facebook gaya curhat pengalaman pribadi yang ngajak orang komentar.
+9. Balas HANYA dengan JSON valid:
+{{
+  "tiktok": {{
+    "hook": "...",
+    "script": "...",
+    "cta": "...",
+    "caption": "..."
+  }},
+  "threads": {{
+    "posts": ["Post 1...", "Reply 1...", ...]
+  }},
+  "facebook": {{
+    "post": "..."
+  }},
+  "shopee": {{
+    "caption": "..."
+  }}
+}}"""
+
+
+def call_gemini_api(prompt: str, api_key: str) -> dict | None:
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+        resp = requests.post(
+            url,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
+            },
+            timeout=25,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(text)
+    except Exception:
+        pass
+    return None
+
+
+def call_groq_api(prompt: str, api_key: str) -> dict | None:
+    try:
+        resp = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": "llama-3.3-70b-versatile",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.85,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=25,
+        )
+        if resp.status_code == 200:
+            text = resp.json()["choices"][0]["message"]["content"]
+            return json.loads(text)
+    except Exception:
+        pass
+    return None
+
+
+def call_pollinations_free(prompt: str) -> dict | None:
+    """Endpoint AI gratis tanpa API Key."""
+    try:
+        resp = requests.post(
+            "https://text.pollinations.ai/",
+            json={
+                "messages": [
+                    {"role": "system", "content": "Always respond with valid JSON only, no markdown fences."},
+                    {"role": "user", "content": prompt},
+                ],
+                "model": "openai",
+                "jsonMode": True,
+            },
+            timeout=20,
+        )
+        if resp.status_code == 200:
+            raw = resp.text.strip()
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+            return json.loads(raw)
+    except Exception:
+        pass
+    return None
+
+
+def generate_smart_fallback(payload: dict) -> dict:
+    """
+    Generator Skrip Lokal Cerdas Bahasa Indonesia (100% Gratis & Selalu Jalan)
+    mendukung 6 Mood/Style, Durasi Video, 1/3/5/10 Thread Chain, Special Request & Target Audience.
+    """
+    name = payload.get("product_name", "").strip() or "produk ini"
+    price = payload.get("price", "").strip()
+    special = (payload.get("special_request", "") or payload.get("notes", "")).strip()
+    audience = payload.get("target_audience", "").strip()
+    mode = payload.get("mode", "affiliate")
+    mood = payload.get("mood", "problem_solution")
+    duration = payload.get("duration", "30s")
+    thread_length = int(payload.get("thread_length", 3))
+
+    price_str = f" (cuma {price})" if price else ""
+    spec_str = f" {special}." if special else ""
+    aud_str = f" Buat {audience}," if audience else ""
+
+    hooks = {
+        "hook_ringkas": f"Nyesel banget baru tahu {name} sebagus ini! ✨",
+        "hook_kejutan": f"Gila sih, nggak nyangka {name}{price_str} hasilnya bisa sebagus ini! ⚡",
+        "storytelling": f"Awalnya aku juga capek banget ngadepin masalah ini tiap hari, sampai akhirnya nemu {name}... 📖",
+        "review_jujur": f"Review jujur setelah pakai {name}{price_str} — beneran worth it atau cuma hype? Ini faktanya 💬",
+        "problem_solution": f"Sering kesel gara-gara masalah ini?{aud_str} Jujurly {name} ini beneran penyelamat banget! 🎯",
+        "fomo": f"STOP SCROLL! Jangan sampai nyesel kehabisan {name}{price_str}, stoknya cepet banget ludes! 🔥",
+        "educational": f"3 alasan kenapa orang-orang mulai beralih ke {name} daripada beli yang mahal 💡",
+        "pov": f"POV: Akhirnya nemu {name} yang kualitasnya di luar ekspektasi tapi harga masih aman 🎬✨",
+        "myth_buster": f"Banyak yang mikir barang bagus pasti mahal. Salah besar! Lihat dulu {name}{price_str} ini 🧨",
+        "dupe": f"Nggak perlu keluar budget jutaan! {name}{price_str} ini beneran dupe paling worth it! ⚖️✨",
+    }
+    hook = hooks.get(mood, hooks["problem_solution"])
+
+    if mode == "organic":
+        cta = "Menurut kamu gimana? Pernah ngalamin hal yang sama? Tulis di komentar ya! 👇"
+        fb_cta = "Setuju nggak? Yuk sharing pengalaman kamu di kolom komentar!"
+    elif mode == "business":
+        cta = "Mau tanya stok atau order langsung? Klik link di bio sekarang ya! 🛍️"
+        fb_cta = "Langsung klik link pemesanan atau chat admin sebelum promo berakhir!"
+    else:
+        cta = "Langsung klik keranjang kuning / link di bio sebelum kehabisan stoknya! 🛒✨"
+        fb_cta = "Cek link produk aslinya di kolom komentar / bio sebelum harga balik normal!"
+
+    # Durasi TikTok
+    if duration == "2 min":
+        body_detail = (
+            f"[0-5 detik | Hook Visual: Close-up {name}]\n\"{hook}\"\n\n"
+            f"[5-40 detik | Cerita & Masalah]\n\"{aud_str.strip()} Awalnya aku juga ragu dan sering kecewa sama produk sejenis. "
+            f"Tapi setelah tahu detailnya,{spec_str} ternyata ini beda banget.\"\n\n"
+            f"[40-95 detik | Demo Lengkap & Keunggulan]\n\"Coba lihat sendiri kualitas bahannya.{price_str} "
+            f"Dipakai harian super nyaman, awet, dan beneran ngebantu banget bikin aktivitas lebih praktis.\"\n\n"
+            f"[95-120 detik | Closing & CTA]\n\"{cta}\""
+        )
+    elif duration == "1 min":
+        body_detail = (
+            f"[0-3 detik | Hook]\n\"{hook}\"\n\n"
+            f"[3-25 detik | Masalah & Solusi]\n\"Buat yang sering ribet sama masalah harian,{spec_str} "
+            f"{name}{price_str} ini langsung jadi solusi paling praktis.\"\n\n"
+            f"[25-48 detik | Pembuktian]\n\"Detailnya rapi, gampang dipakai, dan harganya ramah banget di kantong.\"\n\n"
+            f"[48-60 detik | CTA]\n\"{cta}\""
+        )
+    else:  # 30s
+        body_detail = (
+            f"[0-3 detik | Close-up {name}]\n\"{hook}\"\n\n"
+            f"[3-20 detik | Demo Cepat]\n\"Lihat deh detailnya.{spec_str} Asli ini worth it banget{price_str} dan kepake tiap hari.\"\n\n"
+            f"[20-30 detik | CTA]\n\"{cta}\""
+        )
+
+    tiktok = {
+        "hook": hook,
+        "script": body_detail,
+        "cta": cta,
+        "caption": f"{hook}\n\n{cta}\n\n#racunshopee #tiktokaffiliate #spillproduk #fypindonesia",
+    }
+
+    # Deteksi kategori produk agar cerita nyambung 100% dan terasa manusiawi
+    n_low = name.lower()
+    if any(k in n_low for k in ["top", "baju", "kaos", "kemeja", "blouse", "dress", "rok", "celana", "jeans", "cardigan", "hoodie", "jaket", "gamis", "hijab", "kerudung", "outfit", "knit"]):
+        cat = "fashion"
+    elif any(k in n_low for k in ["serum", "cream", "toner", "sunscreen", "lip", "cushion", "bedak", "masker", "sabun", "lotion", "skincare", "parfum"]):
+        cat = "beauty"
+    elif any(k in n_low for k in ["makan", "ayam", "snack", "keripik", "sambal", "kopi", "teh", "coklat", "kue", "frozen", "mie"]):
+        cat = "food"
+    else:
+        cat = "general"
+
+    if cat == "fashion":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nPaling males tuh pas udah siap mau pergi tapi bingung depan lemari gara-gara baju yang dipakai rasanya gitu-gitu aja 😭\n\nKemarin iseng checkout satu atasan random, eh malah kepake terus tiap minggu.",
+            "hook_kejutan": "GAK NYANGKA BISA DAPET ATASAN SECAKEP INI WARGA THREADS 😭😭\n\nTadinya cuma dilirik doang karena mikir bahannya paling tipis, eh pas paketnya dateng dan dicoba... kok bagus banget jatuhnya??",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku tuh susah banget nyari baju yang bahannya adem tapi tetep kelihatan rapi buat keluar. Kemarin iseng nyoba satu yang lewat di beranda, dan ternyata...",
+            "review_jujur": "Banyak yang nanya baju model gini tuh aslinya nerawang atau jahitannya berantakan nggak sih.\n\nIni review jujur dari aku yang udah beli dan coba pakai sendiri seharian:",
+            "problem_solution": "Capek banget nggak sih tiap mau hangout atau ngampus tuh ujung-ujungnya pakai baju itu-itu lagi gara-gara males mix & match 😩\n\nUntung kemarin sempet nemu satu yang beneran nyelametin outfit.",
+            "fomo": "Pantesan warna yang paling bagus cepet banget ilangnya 😭\n\nPas barangnya nyampe dan aku cobain depan kaca, baru paham kenapa pada rebutan.",
+            "educational": "Tips biar nggak zonk lagi pas beli baju online:\n\nJangan cuma lihat foto modelnya doang, tapi cek potongan bahu sama bahan kainnya.\nKemarin aku baru nemu satu yang potongannya pas banget di badan:",
+            "pov": "POV: Niatnya cuma beli buat cadangan di lemari, eh malah jadi baju yang paling sering dicuci gara-gara dipake terus wkwkwk 😭",
+            "myth_buster": "Dulu aku kira kalau mau kelihatan rapi dan mahal tuh bajunya harus beli di mall yang ratusan ribu.\n\nTernyata nggak juga sih, kemarin baru nemu buktinya sendiri:",
+            "dupe": "Hampir aja kemarin beli di mall yang harganya tiga kali lipat lebih mahal 😭\n\nUntung sempet lihat versi onlinenya dulu, pas dicoba ternyata jatuhnya di badan mirip banget!",
+        }
+        story_middles = [
+            f"Ini aku lagi ngomongin {name}{price_str}.{spec_str}\n\nBahannya adem, pas aku tarik-tarik juga jahitannya rapi nggak kelihatan bekas jahitan. Dipakai gerak juga enak, nggak bikin gerah sama sekali.",
+            f"Modelnya gampang banget dipaduin sama celana jeans atau rok apa aja{(' buat ' + audience) if audience else ''}.\n\nDipakai buat santai masuk, buat agak formal juga masih kelihatan niat. Yang udah cobain, share dong... ini termasuk best deal apa gimana?",
+            f"Kemarin pas aku pakai keluar aja sampai ada temen yang nanya belinya di mana, soalnya kelihatan kayak baju mahal padahal harganya masih aman banget di kantong.",
+            f"Kayaknya aku bakalan checkout warna lain lagi sih sebelum stoknya keburu habis wkwk 🤭",
+        ]
+    elif cat == "beauty":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nJujurly nyesel banget baru nyobain ini sekarang, padahal dari kemarin udah sliweran mulu di beranda 😭✨",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku tuh paling takut gonta-ganti produk soalnya kulit gampang banget rewel. Tapi minggu lalu iseng nyoba satu ini gara-gara keracunan temen, eh ternyata...",
+            "review_jujur": "Review jujur tanpa sponsor ya, soalnya banyak yang nanya ini beneran ngaruh atau cuma marketing doang.\n\nSetelah aku pakai rutin beberapa hari, ini yang kerasa di aku:",
+        }
+        story_middles = [
+            f"Jadi yang aku pakai tuh {name}{price_str}.{spec_str}\n\nTeksturnya ringan banget, cepet nyerep dan nggak bikin lengket sama sekali pas dipakai harian.",
+            f"Yang paling kerasa tuh hasilnya kelihatan lebih fresh dan nggak kusam lagi, padahal pemakaiannya juga simpel banget.",
+            f"Untung cocok sih di aku, mana harganya masih masuk akal banget buat dipakai rutin.",
+        ]
+    elif cat == "food":
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nNyesel baru nyetok ini di rumah, beneran penyelamat banget pas lagi laper malem-malem tapi mager keluar 😭🔥",
+            "storytelling": "Tiap pulang kerja capek tuh paling males kalau harus masak dari nol, tapi kalau jajan terus boncos juga.\n\nKemarin iseng nyoba nyetok satu ini di rumah, dan ternyata...",
+        }
+        story_middles = [
+            f"Ternyata {name}{price_str} ini beneran seenak itu.{spec_str}\n\nTinggal siapin bentar langsung jadi, bumbunya berasa dan porsinya juga pas.",
+            f"Sekarang di rumah wajib banget ada stoknya sih, soalnya orang rumah juga pada doyan semua wkwk.",
+        ]
+    else:
+        story_openers = {
+            "hook_ringkas": "Wargaaa~\nSumpah ya, nyesel banget kenapa nggak tahu dari dulu kalau ada barang kayak gini 😭\n\nKemarin iseng beli satu, eh malah kepake tiap hari.",
+            "hook_kejutan": "GAK NYANGKA BISA DAPET BARANG SEBAGUS INI WARGA THREADS 😭⚡\n\nTadinya nggak ekspektasi tinggi pas checkout, eh pas barangnya dateng dan dicoba... lah kok kepake banget??",
+            "storytelling": "Izin racun dikit ya kakk 🙏😆\n\nAwalnya aku sempet ragu mau beli soalnya takut cuma bagus di foto doang. Tapi minggu lalu nekat checkout satu buat dicoba sendiri, dan ternyata...",
+            "review_jujur": "Banyak yang nanya ini beneran kepake atau cuma pajangan doang.\n\nIni cerita jujurnya setelah aku pakai sendiri di rumah:",
+            "problem_solution": "Kesel banget nggak sih tiap ketemu masalah sepele kayak gini tuh bikin mood langsung berantakan 😩\n\nUntung kemarin nemu barang ini, beneran kebantu banget di rumah.",
+            "fomo": "Pantesan dari kemarin lewat beranda mulu sampai stoknya cepet banget habis.\n\nPas udah dateng dan aku coba sendiri, baru paham kenapa orang pada suka.",
+            "educational": "Dulu aku sering banget salah beli barang gara-gara nggak teliti lihat detailnya.\n\nSekarang baru kerasa bedanya pas nemu yang bener:",
+            "pov": "POV: Niatnya cuma iseng nyoba satu, eh malah jadi kepake terus tiap hari di rumah wkwkwk 😭",
+            "myth_buster": "Selama ini aku kira kalau mau dapet kualitas bagus tuh harus keluar duit banyak dulu.\n\nTernyata nggak juga sih, kemarin baru nemu buktinya sendiri:",
+            "dupe": "Hampir aja kemarin beli yang harganya jauh lebih mahal 😭\n\nUntung sempet nemu ini dulu, pas dicoba ternyata kualitasnya nggak kalah sama sekali!",
+        }
+        story_middles = [
+            f"Jadi ini tuh {name}{price_str}.{spec_str}\n\nPas barangnya nyampe dan langsung aku pakai, ternyata beneran sesuai ekspektasi dan nggak ribet sama sekali.",
+            f"Yang paling kerasa, kualitasnya kelihatan niat dan awet dipakai harian{(' buat ' + audience) if audience else ''}.",
+            f"Kemarin pas lihat harganya sempet mikir ini beneran bagus apa nggak, eh ternyata malah di luar dugaan.",
+            f"Kayaknya bakal kepake banget sih ini buat jangka panjang.",
+        ]
+
+    opener = story_openers.get(mood, story_openers.get("storytelling", list(story_openers.values())[0]))
+
+    if mode == "organic":
+        story_closer = "Kalian ada yang pernah ngalamin hal yang sama juga nggak? Cerita dong di bawah 👇"
+    elif mode == "business":
+        story_closer = f"Buat yang dari kemarin nanyain {name} ini, stoknya masih aman ya. Bisa langsung cek di sini 👇"
+    else:
+        story_closer = f"In this economy ga beli gapapa, bantu like & simpan utas ini ya teman2 ❤️\nBuat yang mau cek model & stoknya bisa langsung lihat di sini ya 👇"
+
+    if thread_length <= 1:
+        thread_posts = [f"{opener}\n\n{story_middles[0]}\n\n{story_closer}"]
+    else:
+        raw_posts = [opener]
+        needed_middle = thread_length - 2
+        for i in range(needed_middle):
+            raw_posts.append(story_middles[i % len(story_middles)])
+        raw_posts.append(story_closer)
+        # Tambahkan penanda utas 1/3, 2/3, 3/3 persis screenshot Threads Indonesia
+        thread_posts = [f"{p} ({idx + 1}/{thread_length})" for idx, p in enumerate(raw_posts)]
+
+    threads = {"posts": thread_posts}
+
+    facebook = {
+        "post": (
+            f"{hook}\n\n"
+            f"Buat yang lagi cari solusi praktis, {name}{price_str} ini beneran ngebantu banget.{spec_str}\n\n"
+            f"✔️ Kualitas mantap & awet\n"
+            f"✔️ Harga ramah di kantong\n"
+            f"✔️ Cocok dipakai harian\n\n"
+            f"{fb_cta}\n\n"
+            f"#rekomendasi #racunbelanja #spillproduk"
+        )
+    }
+
+    short_name = name[:52]
+    shopee_cap = f"Spill {short_name}! Cek keranjang oranye ✨ #racunshopee #shopeevideo #fyp"
+    if len(shopee_cap) > 145:
+        shopee_cap = shopee_cap[:142] + "..."
+
+    return {
+        "tiktok": tiktok,
+        "threads": threads,
+        "facebook": facebook,
+        "shopee": {"caption": shopee_cap},
+    }
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/sw.js")
+def service_worker():
+    # Diserve dari root ("/sw.js") bukan "/static/sw.js" supaya scope-nya
+    # mencakup seluruh situs — syarat wajib browser untuk PWA installable.
+    return send_from_directory(BASE_DIR / "static", "sw.js", mimetype="application/javascript")
+
+
+@app.route("/healthz")
+def healthz():
+    # Dipakai hosting gratis (Render/Railway/dll) untuk cek apakah server hidup.
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/scrape", methods=["POST"])
+def scrape_route():
+    data = request.get_json(silent=True) or {}
+    url = data.get("url", "").strip()
+    if not url:
+        return jsonify({"error": "URL tidak boleh kosong"}), 400
+    info = extract_product_from_url(url)
+    return jsonify(info)
+
+
+@app.route("/api/generate", methods=["POST"])
+def generate_route():
+    data = request.get_json(silent=True) or {}
+    product_name = data.get("product_name", "").strip()
+    url = data.get("url", "").strip()
+
+    # Jika nama produk kosong tapi URL ada, scrape dulu
+    scraped = None
+    if url and not product_name:
+        scraped = extract_product_from_url(url)
+        data["product_name"] = scraped["title"]
+
+    if not data.get("product_name"):
+        return jsonify({"error": "Masukkan link produk atau nama/ide konten terlebih dahulu."}), 400
+
+    prompt = build_prompt(data)
+    provider = data.get("provider", "auto")  # auto | gemini | groq | local
+    api_key = data.get("api_key", "").strip()
+
+    result = None
+    used_engine = "Smart Viral Formula (Gratis Offline)"
+
+    if provider == "gemini" and api_key:
+        result = call_gemini_api(prompt, api_key)
+        if result:
+            used_engine = "Google Gemini 2.0 Flash"
+    elif provider == "groq" and api_key:
+        result = call_groq_api(prompt, api_key)
+        if result:
+            used_engine = "Groq Llama 3.3 70B"
+    elif provider == "auto":
+        if api_key.startswith("AIza"):
+            result = call_gemini_api(prompt, api_key)
+            if result:
+                used_engine = "Google Gemini 2.0 Flash"
+        elif api_key.startswith("gsk_"):
+            result = call_groq_api(prompt, api_key)
+            if result:
+                used_engine = "Groq Llama 3.3 70B"
+
+        if not result:
+            result = call_pollinations_free(prompt)
+            if result:
+                used_engine = "Free AI Cloud Engine"
+
+    if not result:
+        result = generate_smart_fallback(data)
+        used_engine = "Smart Viral Formula Engine (Gratis Tanpa Limit)"
+
+    # Enforce batas Shopee <= 150 char
+    if "shopee" in result and isinstance(result["shopee"], dict):
+        cap = result["shopee"].get("caption", "")
+        if len(cap) > 150:
+            result["shopee"]["caption"] = cap[:147] + "..."
+
+    # Auto-sisip link affiliate di akhir Reply terakhir Threads jika link diisi (persis video ViralKaya)
+    if url and url.startswith("http") and data.get("mode", "affiliate") in ("affiliate", "business"):
+        threads_obj = result.get("threads")
+        if isinstance(threads_obj, dict):
+            posts = threads_obj.get("posts")
+            if isinstance(posts, list) and len(posts) > 0:
+                if url not in posts[-1]:
+                    posts[-1] = posts[-1].rstrip() + f"\n\n{url}"
+
+    return jsonify(
+        {
+            "status": "ok",
+            "engine": used_engine,
+            "product_name": data.get("product_name"),
+            "scraped": scraped,
+            "scripts": result,
+        }
+    )
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5055))
+    print("\n" + "=" * 55)
+    print("Captlis (Versi GRATIS) berjalan di:")
+    print(f"http://127.0.0.1:{port}")
+    print("=" * 55 + "\n")
+    app.run(host="0.0.0.0", port=port, debug=False)
