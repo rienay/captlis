@@ -879,17 +879,22 @@
             return bankStorage === 'gsheet' ? bankCache : loadLocalBank();
         }
         async function refreshBank() {
+            const note = document.getElementById('bankStorageNote');
             try {
                 const res = await fetch(API_BASE + '/api/bank');
                 const data = await res.json();
                 bankStorage = data.storage || 'local';
+                if (data.error) {
+                    if (note) note.innerText = '⚠️ ' + data.error;
+                    renderBank();
+                    return;
+                }
                 if (bankStorage === 'gsheet' && Array.isArray(data.items)) {
                     bankCache = data.items;
                 }
             } catch (e) {
                 bankStorage = 'local';
             }
-            const note = document.getElementById('bankStorageNote');
             if (note) {
                 note.innerText = bankStorage === 'gsheet'
                     ? '📊 Tersinkron ke Google Sheet (semua perangkat melihat data yang sama).'
@@ -900,12 +905,22 @@
         function normalizeUrl(u) {
             return (u || '').trim();
         }
+        function extractUrls(rawList) {
+            const found = [];
+            for (const raw of rawList) {
+                const matches = String(raw || '').match(/https?:\/\/[^\s"'<>]+/g);
+                if (matches) {
+                    for (const m of matches) found.push(m.replace(/[),.;!?]+$/, ''));
+                }
+            }
+            return found;
+        }
         async function addUrlsToBank(rawUrls, titleOverride = '', descOverride = '') {
+            const extracted = extractUrls(rawUrls);
             const cleanItems = [];
             const existing = new Set(getBankItems().map(x => x.url));
-            for (const raw of rawUrls) {
-                const u = normalizeUrl(raw);
-                if (!u || !u.startsWith('http') || existing.has(u)) continue;
+            for (const u of extracted) {
+                if (!u || existing.has(u)) continue;
                 existing.add(u);
                 cleanItems.push({
                     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -925,6 +940,10 @@
                     body: JSON.stringify({ action: 'add', items: cleanItems })
                 });
                 const data = await res.json();
+                if (!res.ok || data.error) {
+                    alert('Gagal simpan ke Google Sheet: ' + (data.error || res.status));
+                    return -1;
+                }
                 if (Array.isArray(data.items)) bankCache = data.items;
                 renderBank();
                 return data.added ?? cleanItems.length;
@@ -943,6 +962,7 @@
             }
             const t = document.getElementById('productName').value.trim();
             const added = await addUrlsToBank([u], t, lastScrapedDescription);
+            if (added === -1) return;
             alert(added > 0 ? 'Link disimpan ke Bank Link!' : 'Link ini sudah ada di Bank Link Produk.');
         }
         async function addBulkLinks() {
@@ -953,8 +973,9 @@
                 return;
             }
             const added = await addUrlsToBank(lines);
+            if (added === -1) return;
             box.value = '';
-            alert(added > 0 ? `${added} link baru disimpan ke Bank Link!` : 'Semua link tersebut sudah ada di Bank Link.');
+            alert(added > 0 ? `${added} link baru disimpan ke Bank Link!` : 'Link tidak valid atau sudah ada di Bank Link.');
         }
         async function markBankLinkDone(url, title = '', desc = '') {
             const target = normalizeUrl(url);

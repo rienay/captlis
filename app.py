@@ -759,26 +759,41 @@ def bank_route():
 
     try:
         if request.method == "GET":
-            resp = requests.get(webhook, timeout=12)
-            if resp.status_code == 200:
-                payload = resp.json()
-                return jsonify({"storage": "gsheet", "items": payload.get("items", [])})
+            resp = requests.get(webhook, timeout=15, allow_redirects=True)
         else:
             body = request.get_json(silent=True) or {}
-            resp = requests.post(webhook, json=body, timeout=15)
-            if resp.status_code == 200:
-                payload = resp.json()
-                return jsonify(
-                    {
-                        "storage": "gsheet",
-                        "added": payload.get("added", 0),
-                        "items": payload.get("items", []),
-                    }
-                )
+            resp = requests.post(
+                webhook,
+                data=json.dumps(body),
+                headers={"Content-Type": "text/plain;charset=utf-8"},
+                timeout=20,
+                allow_redirects=True,
+            )
+
+        content_type = resp.headers.get("content-type", "").lower()
+        if "text/html" in content_type or resp.text.lstrip().startswith("<"):
+            return jsonify(
+                {
+                    "storage": "gsheet",
+                    "error": "Google Apps Script mengembalikan halaman HTML (kemungkinan akses Deploy belum diset ke 'Anyone' atau URL salah).",
+                }
+            ), 502
+
+        payload = resp.json()
+        if not payload.get("ok", True):
+            return jsonify({"storage": "gsheet", "error": payload.get("error", "Error dari Google Sheet")}), 502
+
+        if request.method == "GET":
+            return jsonify({"storage": "gsheet", "items": payload.get("items", [])})
+        return jsonify(
+            {
+                "storage": "gsheet",
+                "added": payload.get("added", 0),
+                "items": payload.get("items", []),
+            }
+        )
     except Exception as exc:
         return jsonify({"storage": "gsheet", "error": f"Gagal terhubung ke Google Sheet: {exc}"}), 502
-
-    return jsonify({"storage": "gsheet", "error": "Respons Google Sheet tidak valid"}), 502
 
 
 if __name__ == "__main__":
