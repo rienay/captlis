@@ -16,6 +16,22 @@ CORS(app)
 BASE_DIR = Path(__file__).resolve().parent
 
 
+def _load_local_env() -> None:
+    """Muat file .env lokal jika ada (tidak menimpa env var dari hosting)."""
+    env_path = BASE_DIR / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_local_env()
+
+
 def extract_product_from_url(url: str) -> dict:
     """
     Ekstrak nama produk, gambar, dan harga dari tautan Shopee / TikTok / URL umum.
@@ -228,22 +244,26 @@ ATURAN KETAT GAYA BAHASA & STORYTELLING (WAJIB DIPATUHI):
 
 
 def call_gemini_api(prompt: str, api_key: str) -> dict | None:
-    try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-        resp = requests.post(
-            url,
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
-            },
-            timeout=25,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
-    except Exception:
-        pass
+    for model in ("gemini-flash-latest", "gemini-2.0-flash"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            resp = requests.post(
+                url,
+                headers={"Content-Type": "application/json", "X-goog-api-key": api_key},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"},
+                },
+                timeout=25,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if text.startswith("```"):
+                    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+                return json.loads(text)
+        except Exception:
+            pass
     return None
 
 
@@ -611,27 +631,42 @@ def generate_route():
     prompt = build_prompt(data)
     provider = data.get("provider", "auto")  # auto | gemini | groq | local
     api_key = data.get("api_key", "").strip()
+    env_gemini = os.environ.get("GEMINI_API_KEY", "").strip()
+    env_groq = os.environ.get("GROQ_API_KEY", "").strip()
 
     result = None
     used_engine = "Smart Viral Formula (Gratis Offline)"
 
-    if provider == "gemini" and api_key:
-        result = call_gemini_api(prompt, api_key)
-        if result:
-            used_engine = "Google Gemini 2.0 Flash"
-    elif provider == "groq" and api_key:
-        result = call_groq_api(prompt, api_key)
-        if result:
-            used_engine = "Groq Llama 3.3 70B"
+    if provider == "gemini":
+        key = api_key or env_gemini
+        if key:
+            result = call_gemini_api(prompt, key)
+            if result:
+                used_engine = "Google Gemini Flash"
+    elif provider == "groq":
+        key = api_key or env_groq
+        if key:
+            result = call_groq_api(prompt, key)
+            if result:
+                used_engine = "Groq Llama 3.3 70B"
     elif provider == "auto":
-        if api_key.startswith("AIza"):
+        if api_key.startswith(("AIza", "AQ.")):
             result = call_gemini_api(prompt, api_key)
             if result:
-                used_engine = "Google Gemini 2.0 Flash"
+                used_engine = "Google Gemini Flash"
         elif api_key.startswith("gsk_"):
             result = call_groq_api(prompt, api_key)
             if result:
                 used_engine = "Groq Llama 3.3 70B"
+        elif not api_key:
+            if env_gemini:
+                result = call_gemini_api(prompt, env_gemini)
+                if result:
+                    used_engine = "Google Gemini Flash"
+            if not result and env_groq:
+                result = call_groq_api(prompt, env_groq)
+                if result:
+                    used_engine = "Groq Llama 3.3 70B"
 
         if not result:
             result = call_pollinations_free(prompt)
