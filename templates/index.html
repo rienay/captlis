@@ -267,7 +267,22 @@
             background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer;
         }
         .bank-filter-btn.active { background: var(--active-bg); color: var(--text); border-color: var(--border-active); }
-        .bank-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+        .bank-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+        .page-menu {
+            display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;
+        }
+        .page-menu-btn {
+            padding: 9px 16px; border-radius: 12px; border: 1px solid var(--border);
+            background: var(--surface); color: var(--muted); font-size: 13.5px; font-weight: 700;
+            cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: 0.15s;
+        }
+        .page-menu-btn.active {
+            background: var(--active-bg); color: var(--text); border-color: var(--border-active);
+        }
+        .menu-pill-count {
+            background: var(--accent-grad); color: #111827; font-size: 11px; font-weight: 800;
+            padding: 1px 7px; border-radius: 99px;
+        }
         .bank-item {
             background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
             padding: 10px; display: flex; flex-direction: column; gap: 6px;
@@ -302,6 +317,12 @@
     </nav>
 
     <div class="container">
+        <div class="page-menu">
+            <button class="page-menu-btn active" id="menu_create" onclick="switchPage('create')">✨ Buat Konten</button>
+            <button class="page-menu-btn" id="menu_bank" onclick="switchPage('bank')">📦 Bank Link <span class="menu-pill-count" id="menuBankBadge">0</span></button>
+        </div>
+
+        <div id="pageCreate">
         <div class="layout">
             <!-- KIRI: FORM PERSIS VIRALKAYA -->
             <div class="panel">
@@ -346,30 +367,6 @@
                         <div class="detected-title" id="detectedTitle">-</div>
                         <div class="helper" id="detectedDesc" style="margin-top: 4px; color: var(--output-text);"></div>
                     </div>
-                </div>
-
-                <!-- BANK LINK PRODUK -->
-                <div class="bank-box" id="bankBox">
-                    <div class="bank-head">
-                        <div class="section-heading" style="margin-bottom:0; font-size:13.5px;">📦 Bank Link Produk</div>
-                        <div class="bank-counts">
-                            <span class="badge-pending" id="bankPendingCount">⏳ Belum: 0</span>
-                            <span class="badge-done" id="bankDoneCount">✅ Sudah: 0</span>
-                        </div>
-                    </div>
-                    <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
-                        <textarea id="bulkLinksInput" class="textarea" style="min-height:60px; font-size:12.5px;" placeholder="Tempel 1 atau banyak link Shopee/TikTok sekaligus (1 link per baris) untuk ditimbun..."></textarea>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <button class="btn-mini" onclick="addBulkLinks()">➕ Timbun Link</button>
-                            <button class="btn-mini btn-mini-primary" onclick="generateNextPending()">▶ Buat Konten Berikutnya</button>
-                        </div>
-                    </div>
-                    <div class="bank-filters">
-                        <button class="bank-filter-btn active" id="filter_all" onclick="setBankFilter('all')">Semua</button>
-                        <button class="bank-filter-btn" id="filter_pending" onclick="setBankFilter('pending')">⏳ Belum Jadi Konten</button>
-                        <button class="bank-filter-btn" id="filter_done" onclick="setBankFilter('done')">✅ Sudah Jadi Konten</button>
-                    </div>
-                    <div class="bank-list" id="bankList"></div>
                 </div>
 
                 <div class="field">
@@ -518,6 +515,39 @@
                         Tempel link produk atau ketik nama produk di sebelah kiri, pilih Mood &amp; Platform, lalu klik <b>✨ Generate content</b>!
                     </div>
                 </div>
+            </div>
+        </div>
+        </div>
+
+        <!-- HALAMAN MENU: BANK LINK PRODUK -->
+        <div id="pageBank" style="display:none;">
+            <div class="panel" style="max-width: 780px; margin: 0 auto;">
+                <div class="bank-head" style="margin-bottom: 12px;">
+                    <div>
+                        <div class="section-heading" style="margin-bottom:4px;">📦 Bank Link Produk</div>
+                        <p class="helper" style="margin-top:0;">Timbun semua link Shopee/TikTok di sini agar tidak bolak-balik copy-paste.</p>
+                    </div>
+                    <div class="bank-counts">
+                        <span class="badge-pending" id="bankPendingCount">⏳ Belum: 0</span>
+                        <span class="badge-done" id="bankDoneCount">✅ Sudah: 0</span>
+                    </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:10px; margin-bottom: 14px;">
+                    <textarea id="bulkLinksInput" class="textarea" style="min-height:90px;" placeholder="Tempel 1 atau banyak link Shopee/TikTok sekaligus (1 link per baris) untuk ditimbun..."></textarea>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button class="btn-mini" style="padding:9px 14px; font-size:13px;" onclick="addBulkLinks()">➕ Timbun Link</button>
+                        <button class="btn-mini btn-mini-primary" style="padding:9px 14px; font-size:13px;" onclick="generateNextPending()">▶ Buat Konten Berikutnya</button>
+                    </div>
+                </div>
+
+                <div class="bank-filters">
+                    <button class="bank-filter-btn active" id="filter_all" onclick="setBankFilter('all')">Semua</button>
+                    <button class="bank-filter-btn" id="filter_pending" onclick="setBankFilter('pending')">⏳ Belum Jadi Konten</button>
+                    <button class="bank-filter-btn" id="filter_done" onclick="setBankFilter('done')">✅ Sudah Jadi Konten</button>
+                </div>
+
+                <div class="bank-list" id="bankList"></div>
             </div>
         </div>
     </div>
@@ -817,6 +847,15 @@
             }
         }
 
+        // ===== MENU HALAMAN (BUAT KONTEN / BANK LINK) =====
+        function switchPage(page) {
+            document.getElementById('pageCreate').style.display = page === 'create' ? '' : 'none';
+            document.getElementById('pageBank').style.display = page === 'bank' ? '' : 'none';
+            document.getElementById('menu_create').classList.toggle('active', page === 'create');
+            document.getElementById('menu_bank').classList.toggle('active', page === 'bank');
+            if (page === 'bank') renderBank();
+        }
+
         // ===== BANK LINK PRODUK (SIMPAN & LACAK STATUS) =====
         const BANK_KEY = 'vk_link_bank_v1';
         let bankFilter = 'all';
@@ -920,6 +959,7 @@
             } else {
                 document.getElementById('detectedBox').classList.remove('show');
             }
+            switchPage('create');
             await generateScript();
         }
         function generateNextPending() {
@@ -936,6 +976,8 @@
             const doneCount = bank.filter(x => x.done).length;
             document.getElementById('bankPendingCount').innerText = '⏳ Belum: ' + pendingCount;
             document.getElementById('bankDoneCount').innerText = '✅ Sudah: ' + doneCount;
+            const badge = document.getElementById('menuBankBadge');
+            if (badge) badge.innerText = pendingCount;
 
             const filtered = bank.filter(x => {
                 if (bankFilter === 'pending') return !x.done;
